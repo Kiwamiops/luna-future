@@ -37,6 +37,12 @@ BINANCE_WS = BINANCE_WS_MARKET  # kompat: jangan pakai untuk depth
 # ---------------------------------------------------------------------------
 QUOTE_VOLUME_MIN_24H = 10_000_000.0  # USDT volume 24 jam minimum (umpan penuh)
 MAX_FULL_FEED_SYMBOLS = 60           # plafon simbol umpan penuh (jaga RAM/CPU)
+# Saringan volatilitas (audit 28 Nov 2026): volume besar != gerak besar.
+# Rentang 24 jam ((high-low)/harga) minimal sekian persen; simbol tanpa data
+# high/low tidak disaring (kompatibilitas). Blacklist: komoditas ter-token
+# yang nyaris tidak bergerak.
+SCREEN_MIN_RANGE_24H_PCT = 4.0
+SCREEN_BLACKLIST = ("PAXGUSDT", "XAUTUSDT")
 FULL_FEED_TIMEFRAMES = ("1m", "15m", "1h")
 CANDLE_LIMIT = 300                   # candle per simbol per TF yang disimpan
 SCREEN_INTERVAL_SEC = 300            # evaluasi ulang saringan tiap 5 menit
@@ -55,6 +61,11 @@ MAX_CONCURRENT_POSITIONS = 20    # plafon global posisi bersamaan — dinaikkan
                                  # benar berlaku; penjaga utama tetap plafon
                                  # leverage total & exposure per simbol.
 MAX_POSITIONS_PER_SYMBOL = 1     # satu posisi terbuka per simbol (Fase 1)
+# Gerbang biaya (audit 28 Nov 2026): biaya round-trip (fee + slippage, 2 sisi)
+# dibagi jarak SL tidak boleh melebihi rasio ini. 0,14% / 0,20 -> SL minimal
+# ±0,70% dari harga. Di bawah itu biaya memakan terlalu banyak "R" sehingga
+# winrate impas tak realistis.
+MAX_COST_TO_SL_RATIO = 0.20
 DAILY_DRAWDOWN_BRAKE = 0.05      # rem: hentikan entri baru saat DD harian -5%
 MIN_NOTIONAL = 5.0               # notional minimum (meniru minimum Binance)
 
@@ -105,7 +116,10 @@ BO_TP_ATR_MULT = 6.0         # TP jauh: jalan keluar utama = trailing stop
 LS_PIVOT = 5                 # pivot swing: 5 candle kiri — 5 kanan
 LS_PIVOT_LOOKBACK = 100      # jendela pencarian swing & sisi range lawan
 LS_WICK_BODY_RATIO = 0.5     # wick sweep > 50% body candle
-LS_SL_BUFFER_PCT = 0.0005    # SL sedikit di luar ujung wick (0,05%)
+LS_SL_BUFFER_PCT = 0.0005    # cadangan bila ATR tak tersedia (0,05%)
+LS_SL_ATR_BUFFER = 0.5       # SL di luar ujung wick sejauh 0,5x ATR (audit 28 Nov:
+                             # buffer 0,05% terlalu sempit, kena noise & biaya)
+LS_MIN_RR = 1.0              # lewati sinyal bila TP/SL < 1 (audit 28 Nov)
 
 # --- MOM_ROC (Momentum lintas-simbol) ---------------------------------------
 MOM_ROC_PERIOD_H = 24        # ROC 24 jam dari candle 1h
@@ -114,7 +128,10 @@ MOM_BOTTOM_N = 3             # short 3 ROC terendah
 MOM_VOLUME_LOOKBACK = 24     # volume naik: 24 candle 1h terakhir vs 24 sebelumnya
 MOM_REBALANCE_SEC = 3600     # rebalance tiap 1 jam
 MOM_EXIT_WEAKEN_RATIO = 0.5  # keluar bila ROC tinggal < 50% dari ROC saat masuk
-MOM_SL_ATR_MULT = 2.0        # SL dari ATR 15m (keluar utama = logika ROC)
+MOM_SL_ATR_MULT = 2.0        # SL = 2x ATR 1h (audit 28 Nov: sebelumnya ATR 15m,
+                             # horizon tak cocok dengan ROC 24h & rebalance 1h)
+MOM_EXIT_RANK_BUFFER = 2     # histeresis: posisi baru keluar bila jatuh di luar
+                             # TOP_N+2 / BOTTOM_N+2 (kurangi churn & biaya)
 MOM_TP_ATR_MULT = 6.0        # TP jauh pengaman
 MOM_MAX_ATR_PCT = 2.5        # filter entry: ATR 15m > 2,5% harga -> tersaring
                              # dari ranking (risiko 0,5% x SL 2xATR pasti
@@ -134,6 +151,9 @@ VOL_TP_ATR_MULT = 4.5        # TP 4,5x ATR (RR 1:3 dari SL)
 # ---------------------------------------------------------------------------
 PROVEN_TRADES = 30               # strategi berstatus PROVEN setelah >= 30
                                  # trade tertutup (kumulatif, lintas restart)
+                                 # DAN expectancy bersih > 0 DAN profit factor
+                                 # >= PROVEN_MIN_PROFIT_FACTOR (audit 28 Nov)
+PROVEN_MIN_PROFIT_FACTOR = 1.1
 EQUITY_SNAPSHOT_SEC = 30         # interval snapshot ekuitas untuk grafik
 EQUITY_HISTORY_MAX = 6000        # titik maks riwayat disimpan (±50 jam)
 

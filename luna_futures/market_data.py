@@ -98,6 +98,8 @@ class MarketDataEngine:
                         "price": float(r["lastPrice"]),
                         "open": float(r["openPrice"]),
                         "quote_vol": float(r["quoteVolume"]),
+                        "high": float(r.get("highPrice") or 0.0),
+                        "low": float(r.get("lowPrice") or 0.0),
                         "ts": time.time(),
                     }
                 except (KeyError, ValueError):
@@ -110,8 +112,18 @@ class MarketDataEngine:
              if s in self.universe),
             key=lambda x: x[1], reverse=True)
         passed = [s for s, qv in ranked
-                  if qv >= config.QUOTE_VOLUME_MIN_24H]
+                  if qv >= config.QUOTE_VOLUME_MIN_24H
+                  and s not in config.SCREEN_BLACKLIST
+                  and self._range_ok(self.light[s])]
         return passed[:config.MAX_FULL_FEED_SYMBOLS]
+
+    @staticmethod
+    def _range_ok(d):
+        """Rentang 24 jam cukup lebar. Tanpa data high/low -> lolos."""
+        hi, lo, px = d.get("high"), d.get("low"), d.get("price")
+        if not hi or not lo or not px:
+            return True
+        return (hi - lo) / px * 100.0 >= config.SCREEN_MIN_RANGE_24H_PCT
 
     # ------------------------------------------------------------------
     # Stream ringan — seluruh universe
@@ -133,6 +145,8 @@ class MarketDataEngine:
                     self.light[sym] = {"price": float(d["c"]),
                                        "open": float(d["o"]),
                                        "quote_vol": float(d["q"]),
+                                       "high": float(d.get("h") or 0.0),
+                                       "low": float(d.get("l") or 0.0),
                                        "ts": now}
                 except (KeyError, ValueError, TypeError):
                     continue

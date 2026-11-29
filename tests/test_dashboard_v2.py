@@ -80,6 +80,31 @@ class TestSelectionProven(unittest.TestCase):
         self.assertTrue(st.as_dict()["proven"])
 
 
+class TestProvenProfitability(unittest.TestCase):
+    def _book(self, pnls):
+        book = PerformanceBook([FakeStrat("TF_EMA_CROSS")])
+        for i, p in enumerate(pnls):
+            book.record_close(Fill(time.time(), "CLOSE", i, "TF_EMA_CROSS",
+                                   "BTCUSDT", "long", 1.0, 100.0, 0.0,
+                                   "TP", p))
+        return book.stats["TF_EMA_CROSS"]
+
+    def test_losing_strategy_not_proven(self):
+        st = self._book([-1.0] * 30)
+        self.assertEqual(st.trades, 30)
+        self.assertFalse(st.proven)
+
+    def test_low_profit_factor_not_proven(self):
+        # PF = 10.5/10 = 1,05 < 1,1 meski expectancy > 0
+        st = self._book([0.7] * 15 + [-1.0] * 10 + [0.0] * 5)
+        self.assertGreater(st.expectancy, 0)
+        self.assertFalse(st.proven)
+
+    def test_profitable_strategy_proven(self):
+        st = self._book([2.0] * 15 + [-1.0] * 15)
+        self.assertTrue(st.proven)
+
+
 class EngineCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

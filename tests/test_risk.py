@@ -31,10 +31,21 @@ class TestRisk(unittest.TestCase):
         self.assertAlmostEqual(d.intent.notional, 500.0)
 
     def test_per_symbol_cap(self):
-        d = self.r.evaluate(sig(sl=99.9), 1000.0, [])
+        # SL 0,8% lolos gerbang biaya; ukuran risiko 1250 > plafon 600
+        d = self.r.evaluate(sig(sl=99.2), 1000.0, [])
         self.assertTrue(d.ok)
         self.assertAlmostEqual(d.intent.notional,
                                1000.0 * config.PER_SYMBOL_EXPOSURE_CAP)
+
+    def test_cost_gate_rejects_tight_sl(self):
+        # SL 0,3%: biaya 0,14% / 0,3% = 0,47R > 0,20R -> ditolak
+        d = self.r.evaluate(sig(sl=99.7), 1000.0, [])
+        self.assertFalse(d.ok)
+        self.assertIn("biaya", d.reason)
+
+    def test_cost_gate_accepts_wide_sl(self):
+        d = self.r.evaluate(sig(sl=99.0), 1000.0, [])   # SL 1% -> 0,14R
+        self.assertTrue(d.ok)
 
     def test_total_leverage_cap(self):
         existing = [pos("ETHUSDT", 2900.0)]

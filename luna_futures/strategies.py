@@ -190,16 +190,21 @@ class LiquiditySweep(StrategyBase):
         if body <= 0:
             return None
         price = snap.price
-        buf = config.LS_SL_BUFFER_PCT
+        # Buffer SL: 0,5x ATR di luar ujung wick (cadangan: persen tetap)
+        if snap.atr14:
+            pad = config.LS_SL_ATR_BUFFER * snap.atr14
+        else:
+            pad = config.LS_SL_BUFFER_PCT * price
         # Sweep ke atas -> short: tembus pivot high, close kembali di bawahnya
         ph = c15[highs[-1]]["h"]
         upper_wick = last["h"] - max(last["o"], last["c"])
         if (last["h"] > ph and last["c"] < ph
                 and upper_wick > config.LS_WICK_BODY_RATIO * body):
             tp = c15[lows[-1]]["l"]
-            if tp < price:
+            sl = last["h"] + pad
+            if tp < price and (price - tp) >= config.LS_MIN_RR * (sl - price):
                 return Signal(self.name, symbol, "short", price,
-                              last["h"] * (1 + buf), tp,
+                              sl, tp,
                               f"sweep pivot high {ph:.4f}, close kembali "
                               f"ke range, wick {upper_wick / body:.1f}x body",
                               time.time())
@@ -209,9 +214,10 @@ class LiquiditySweep(StrategyBase):
         if (last["l"] < pl and last["c"] > pl
                 and lower_wick > config.LS_WICK_BODY_RATIO * body):
             tp = c15[highs[-1]]["h"]
-            if tp > price:
+            sl = last["l"] - pad
+            if tp > price and (tp - price) >= config.LS_MIN_RR * (price - sl):
                 return Signal(self.name, symbol, "long", price,
-                              last["l"] * (1 - buf), tp,
+                              sl, tp,
                               f"sweep pivot low {pl:.4f}, close kembali "
                               f"ke range, wick {lower_wick / body:.1f}x body",
                               time.time())
@@ -293,6 +299,11 @@ class MomentumROC(StrategyBase):
             desired[sym] = "long"
         for sym, _ in ranked[-config.MOM_BOTTOM_N:]:
             desired[sym] = "short"
+        # Histeresis keluar (audit 28 Nov): posisi yang sudah terbuka baru
+        # dianggap keluar ranking bila jatuh di luar TOP_N+buffer.
+        buf = config.MOM_EXIT_RANK_BUFFER
+        keep_long = {s for s, _ in ranked[:config.MOM_TOP_N + buf]}
+        keep_short = {s for s, _ in ranked[-(config.MOM_BOTTOM_N + buf):]}
 
         mine = [p for p in open_positions if p.strategy == self.name]
         exits = []
@@ -300,7 +311,12 @@ class MomentumROC(StrategyBase):
         for pos in mine:
             held[pos.symbol] = pos
             roc = rocs.get(pos.symbol)
-            want = desired.get(pos.symbol)
+            if pos.side == "long" and pos.symbol in keep_long:
+                want = "long"
+            elif pos.side == "short" and pos.symbol in keep_short:
+                want = "short"
+            else:
+                want = desired.get(pos.symbol)
             if want is None:
                 exits.append(CloseRequest(
                     self.name, pos.symbol, "keluar dari 6 besar ROC"))
@@ -340,7 +356,10 @@ class MomentumROC(StrategyBase):
             snap = snaps.get(sym)
             if snap is None or snap.atr14 is None or snap.price <= 0:
                 continue
-            price, atr = snap.price, snap.atr14
+            # SL dari ATR 1h agar horizon cocok dengan ROC 24h (audit 28 Nov);
+            # cadangan ke ATR 15m bila candle 1h kurang.
+            price = snap.price
+            atr = analysis.atr(c1h, 14) or snap.atr14
             if side == "long":
                 sl = price - config.MOM_SL_ATR_MULT * atr
                 tp = price + config.MOM_TP_ATR_MULT * atr

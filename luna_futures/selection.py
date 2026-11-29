@@ -27,13 +27,33 @@ class StrategyStats:
         return self.wins / self.trades * 100.0
 
     @property
+    def expectancy(self):
+        """PnL bersih rata-rata per trade (USD)."""
+        return self.net_pnl / self.trades if self.trades else 0.0
+
+    @property
+    def profit_factor(self):
+        """Gross win / |gross loss|; None bila belum ada kerugian."""
+        if self.gross_loss < 0:
+            return self.gross_win / -self.gross_loss
+        return None
+
+    @property
     def proven(self):
-        """PROVEN setelah >= config.PROVEN_TRADES trade tertutup."""
-        return self.trades >= config.PROVEN_TRADES
+        """PROVEN: >= PROVEN_TRADES trade tertutup DAN expectancy bersih > 0
+        DAN profit factor >= PROVEN_MIN_PROFIT_FACTOR (audit 28 Nov 2026:
+        jumlah trade saja tidak membuktikan apa pun)."""
+        if self.trades < config.PROVEN_TRADES or self.expectancy <= 0:
+            return False
+        pf = self.profit_factor
+        return pf is None or pf >= config.PROVEN_MIN_PROFIT_FACTOR
 
     def as_dict(self):
+        pf = self.profit_factor
         return {"name": self.name, "family": self.family,
                 "proven": self.proven,
+                "expectancy": round(self.expectancy, 4),
+                "profit_factor": round(pf, 2) if pf is not None else None,
                 "signals": self.signals, "trades": self.trades,
                 "wins": self.wins, "losses": self.losses,
                 "winrate": round(self.winrate, 1),

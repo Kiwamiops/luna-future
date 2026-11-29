@@ -136,6 +136,15 @@ class RiskEngine:
         if sl_dist <= 0 or entry <= 0:
             return reject("jarak SL tidak sah")
 
+        # Gerbang biaya: biaya round-trip vs jarak SL (audit 28 Nov 2026)
+        cost_pct = 2.0 * (config.TAKER_FEE_RATE
+                          + config.SLIPPAGE_BPS / 10000.0)
+        ratio = cost_pct / (sl_dist / entry)
+        if ratio > config.MAX_COST_TO_SL_RATIO:
+            return reject(
+                f"biaya {ratio:.2f}R > batas {config.MAX_COST_TO_SL_RATIO:.2f}R "
+                f"(SL {sl_dist / entry * 100:.2f}% terlalu dekat)")
+
         # Sizing berbasis risiko — % risiko per strategi bila terdaftar
         risk_pct = config.STRATEGY_RISK_PCT.get(
             signal.strategy, config.RISK_PCT_PER_TRADE)
