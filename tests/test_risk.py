@@ -31,11 +31,18 @@ class TestRisk(unittest.TestCase):
         self.assertAlmostEqual(d.intent.notional, 500.0)
 
     def test_per_symbol_cap(self):
-        # SL 0,8% lolos gerbang biaya; ukuran risiko 1250 > plafon 600
-        d = self.r.evaluate(sig(sl=99.2), 1000.0, [])
-        self.assertTrue(d.ok)
-        self.assertAlmostEqual(d.intent.notional,
-                               1000.0 * config.PER_SYMBOL_EXPOSURE_CAP)
+        # Plafon produksi kini MAKS (125x, perintah user 3 Des 2026) —
+        # mekanisme jepit diuji dengan plafon kecil khusus tes ini.
+        old = config.PER_SYMBOL_EXPOSURE_CAP
+        config.PER_SYMBOL_EXPOSURE_CAP = 0.6
+        try:
+            # SL 0,8% lolos gerbang biaya; ukuran risiko 1250 > plafon 600
+            d = self.r.evaluate(sig(sl=99.2), 1000.0, [])
+            self.assertTrue(d.ok)
+            self.assertAlmostEqual(d.intent.notional,
+                                   1000.0 * config.PER_SYMBOL_EXPOSURE_CAP)
+        finally:
+            config.PER_SYMBOL_EXPOSURE_CAP = old
 
     def test_cost_gate_rejects_tight_sl(self):
         # SL 0,3%: biaya 0,14% / 0,3% = 0,47R > 0,20R -> ditolak
@@ -48,10 +55,17 @@ class TestRisk(unittest.TestCase):
         self.assertTrue(d.ok)
 
     def test_total_leverage_cap(self):
-        existing = [pos("ETHUSDT", 2900.0)]
-        d = self.r.evaluate(sig(), 1000.0, existing)
-        self.assertTrue(d.ok)
-        self.assertAlmostEqual(d.intent.notional, 100.0)  # sisa ruang 3000-2900
+        # Plafon produksi kini MAKS (125x, perintah user 3 Des 2026) —
+        # mekanisme diuji dengan plafon 3x khusus tes ini.
+        old = config.MAX_TOTAL_LEVERAGE
+        config.MAX_TOTAL_LEVERAGE = 3.0
+        try:
+            existing = [pos("ETHUSDT", 2900.0)]
+            d = self.r.evaluate(sig(), 1000.0, existing)
+            self.assertTrue(d.ok)
+            self.assertAlmostEqual(d.intent.notional, 100.0)  # sisa ruang 3000-2900
+        finally:
+            config.MAX_TOTAL_LEVERAGE = old
 
     def test_max_concurrent_positions(self):
         existing = [pos(f"S{i}", 10.0) for i in range(

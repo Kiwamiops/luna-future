@@ -53,8 +53,11 @@ OI_POLL_INTERVAL_SEC = 60            # poll open interest simbol umpan penuh
 # Portfolio & Risk Engine
 # ---------------------------------------------------------------------------
 RISK_PCT_PER_TRADE = 0.01        # risiko 1% ekuitas per trade (jarak SL)
-MAX_TOTAL_LEVERAGE = 3.0         # total notional terbuka <= 3x ekuitas
-PER_SYMBOL_EXPOSURE_CAP = 0.60   # notional per simbol <= 0.6x ekuitas
+MAX_TOTAL_LEVERAGE = 125.0       # MAKS (perintah user 3 Des 2026): plafon
+                                 # praktis tidak lagi menahan entry; penjaga
+                                 # utama = risiko % per trade & rem DD harian
+PER_SYMBOL_EXPOSURE_CAP = 125.0  # MAKS (perintah user 3 Des 2026): idem —
+                                 # notional per simbol tidak lagi dijepit
 MAX_CONCURRENT_POSITIONS = 20    # plafon global posisi bersamaan — dinaikkan
                                  # dari 5 (25 Nov) agar batas per strategi
                                  # (STRATEGY_MAX_POSITIONS, MOM_ROC=6) benar-
