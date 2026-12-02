@@ -50,38 +50,6 @@ class StrategyBase:
         raise NotImplementedError
 
 
-class TrendFollowing(StrategyBase):
-    """EMA20/50 cross di 15m, searah tren 1h. SL 1.5xATR, TP 3xATR (RR 1:2)."""
-    name = "TF_EMA_CROSS"
-    family = "Trend Following"
-
-    def evaluate(self, symbol, snap, c15, c1h):
-        if len(c15) < 60 or snap.atr14 is None:
-            return None
-        closes = [c["c"] for c in c15]
-        ef = analysis.ema_series(closes, 20)
-        es = analysis.ema_series(closes, 50)
-        if len(ef) < 2 or len(es) < 2:
-            return None
-        cross_up = ef[-2] <= es[-2] and ef[-1] > es[-1]
-        cross_dn = ef[-2] >= es[-2] and ef[-1] < es[-1]
-        price = snap.price
-        atr = snap.atr14
-        if cross_up and snap.htf_trend == "up" and snap.regime != "HIGH_VOL":
-            if snap.rsi14 is not None and snap.rsi14 > 78:
-                return None
-            return Signal(self.name, symbol, "long", price,
-                          price - 1.5 * atr, price + 3.0 * atr,
-                          "EMA20 cross up + tren 1h naik", time.time())
-        if cross_dn and snap.htf_trend == "down" and snap.regime != "HIGH_VOL":
-            if snap.rsi14 is not None and snap.rsi14 < 22:
-                return None
-            return Signal(self.name, symbol, "short", price,
-                          price + 1.5 * atr, price - 3.0 * atr,
-                          "EMA20 cross down + tren 1h turun", time.time())
-        return None
-
-
 class MeanReversion(StrategyBase):
     """RSI ekstrem + sentuh Bollinger di rezim RANGE. TP ke mean (SMA20)."""
     name = "MR_RSI_BB"
@@ -151,79 +119,6 @@ class DonchianBreakout(StrategyBase):
                           f"breakout Donchian{p} bawah + vol "
                           f"{last['v'] / vavg:.1f}x rata-rata",
                           time.time(), trail)
-        return None
-
-
-class LiquiditySweep(StrategyBase):
-    """Sweep swing (pivot 5/5) lalu close kembali ke dalam range.
-
-    Entry berlawanan arah sweep; SL di ujung wick (+buffer kecil);
-    TP di swing berlawanan (sisi range seberang).
-    """
-    name = "LS_SWEEP"
-    family = "Liquidity Sweep"
-
-    @staticmethod
-    def _pivots(candles, n, upto):
-        """(pivot_highs, pivot_lows): daftar indeks < upto yang pivot."""
-        highs, lows = [], []
-        for i in range(n, upto - n):
-            h = candles[i]["h"]
-            l = candles[i]["l"]
-            if all(h > candles[j]["h"] for j in range(i - n, i + n + 1)
-                   if j != i):
-                highs.append(i)
-            if all(l < candles[j]["l"] for j in range(i - n, i + n + 1)
-                   if j != i):
-                lows.append(i)
-        return highs, lows
-
-    def evaluate(self, symbol, snap, c15, c1h):
-        n = config.LS_PIVOT
-        if len(c15) < 2 * n + 3:
-            return None
-        last = c15[-1]
-        start = max(0, len(c15) - 1 - config.LS_PIVOT_LOOKBACK)
-        highs, lows = self._pivots(c15[start:-1], n, len(c15) - 1 - start)
-        highs = [i + start for i in highs]
-        lows = [i + start for i in lows]
-        if not highs or not lows:
-            return None
-        body = abs(last["c"] - last["o"])
-        if body <= 0:
-            return None
-        price = snap.price
-        # Buffer SL: 0,5x ATR di luar ujung wick (cadangan: persen tetap)
-        if snap.atr14:
-            pad = config.LS_SL_ATR_BUFFER * snap.atr14
-        else:
-            pad = config.LS_SL_BUFFER_PCT * price
-        # Sweep ke atas -> short: tembus pivot high, close kembali di bawahnya
-        ph = c15[highs[-1]]["h"]
-        upper_wick = last["h"] - max(last["o"], last["c"])
-        if (last["h"] > ph and last["c"] < ph
-                and upper_wick > config.LS_WICK_BODY_RATIO * body):
-            tp = c15[lows[-1]]["l"]
-            sl = last["h"] + pad
-            if tp < price and (price - tp) >= config.LS_MIN_RR * (sl - price):
-                return Signal(self.name, symbol, "short", price,
-                              sl, tp,
-                              f"sweep pivot high {ph:.4f}, close kembali "
-                              f"ke range, wick {upper_wick / body:.1f}x body",
-                              time.time())
-        # Sweep ke bawah -> long: tembus pivot low, close kembali di atasnya
-        pl = c15[lows[-1]]["l"]
-        lower_wick = min(last["o"], last["c"]) - last["l"]
-        if (last["l"] < pl and last["c"] > pl
-                and lower_wick > config.LS_WICK_BODY_RATIO * body):
-            tp = c15[highs[-1]]["h"]
-            sl = last["l"] - pad
-            if tp > price and (tp - price) >= config.LS_MIN_RR * (price - sl):
-                return Signal(self.name, symbol, "long", price,
-                              sl, tp,
-                              f"sweep pivot low {pl:.4f}, close kembali "
-                              f"ke range, wick {lower_wick / body:.1f}x body",
-                              time.time())
         return None
 
 
@@ -712,6 +607,6 @@ class HybridConsensus(StrategyBase):
 
 
 def default_strategies():
-    return [TrendFollowing(), MeanReversion(), DonchianBreakout(),
-            LiquiditySweep(), MomentumROC(), VolatilitySqueeze(),
+    return [MeanReversion(), DonchianBreakout(),
+            MomentumROC(), VolatilitySqueeze(),
             OrderFlow(), FundingFade(), StatArb(), HybridConsensus()]

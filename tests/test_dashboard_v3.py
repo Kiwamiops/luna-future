@@ -73,14 +73,14 @@ class TestCalendarAggregation(unittest.TestCase):
                   symbol="BTCUSDT", side="long", reason="MOM_EXIT: x"),
             _fill(_ts(2026, 11, 26, 4, 0), -0.40, strategy="MOM_ROC",
                   symbol="ETHUSDT", side="long"),
-            _fill(_ts(2026, 11, 26, 5, 0), 0.30, strategy="LS_SWEEP",
+            _fill(_ts(2026, 11, 26, 5, 0), 0.30, strategy="MR_RSI_BB",
                   symbol="XRPUSDT", side="short"),
         ])
         out = dashboard._calendar_payload()
         self.assertEqual(out["total_closes"], 3)
         day = out["days"]["2026-11-26"]
         self.assertAlmostEqual(day["ag"]["MOM_ROC"], 0.60)
-        self.assertAlmostEqual(day["ag"]["LS_SWEEP"], 0.30)
+        self.assertAlmostEqual(day["ag"]["MR_RSI_BB"], 0.30)
         self.assertEqual(day["best"]["sym"], "BTCUSDT")
         self.assertAlmostEqual(day["best"]["pnl"], 1.00)
         self.assertEqual(day["best"]["id"], "MOM_ROC")
@@ -168,7 +168,7 @@ class TestPageV3(unittest.TestCase):
         self.assertIn('id="t-cal"', page)
         self.assertIn('id="moonpx"', page)
         self.assertIn("MOON_happy", page)
-        self.assertIn("Kiko", page)          # maskot TF
+        self.assertIn("Robi", page)          # maskot MR
         self.assertIn("Bobo", page)          # maskot VOL_SQUEEZE
         self.assertIn('class="spark"', page.replace("spark", "spark", 1))
         self.assertIn('id="newsf"', page)    # chip filter berita

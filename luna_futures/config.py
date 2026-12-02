@@ -84,10 +84,8 @@ SIGNAL_COOLDOWN_SEC = 1800       # jeda sinyal per strategi+simbol
 # Risk Engine membaca tabel ini; strategi di luar tabel jatuh ke default
 # global (RISK_PCT_PER_TRADE / MAX_CONCURRENT_POSITIONS).
 STRATEGY_RISK_PCT = {
-    "TF_EMA_CROSS": 0.01,
     "MR_RSI_BB": 0.01,
     "BO_DONCHIAN": 0.01,
-    "LS_SWEEP": 0.01,
     "MOM_ROC": 0.005,   # portofolio 6 posisi: risiko per trade setengah
     "VOL_SQUEEZE": 0.01,
     "ORDER_FLOW": 0.01,
@@ -96,10 +94,8 @@ STRATEGY_RISK_PCT = {
     "HYBRID": 0.01,
 }
 STRATEGY_MAX_POSITIONS = {
-    "TF_EMA_CROSS": 5,
     "MR_RSI_BB": 5,
     "BO_DONCHIAN": 5,
-    "LS_SWEEP": 5,
     "MOM_ROC": 6,       # minimal 6: 3 long + 3 short
     "VOL_SQUEEZE": 5,
     "ORDER_FLOW": 5,
@@ -119,15 +115,6 @@ BO_ATR_PERIOD = 14
 BO_SL_ATR_MULT = 1.5         # kandidat SL berbasis ATR (dipilih yang dekat)
 BO_TRAIL_ATR_MULT = 2.0      # trailing stop 2x ATR
 BO_TP_ATR_MULT = 6.0         # TP jauh: jalan keluar utama = trailing stop
-
-# --- LS_SWEEP (Liquidity Sweep) ---------------------------------------------
-LS_PIVOT = 5                 # pivot swing: 5 candle kiri — 5 kanan
-LS_PIVOT_LOOKBACK = 100      # jendela pencarian swing & sisi range lawan
-LS_WICK_BODY_RATIO = 0.5     # wick sweep > 50% body candle
-LS_SL_BUFFER_PCT = 0.0005    # cadangan bila ATR tak tersedia (0,05%)
-LS_SL_ATR_BUFFER = 0.5       # SL di luar ujung wick sejauh 0,5x ATR (audit 28 Nov:
-                             # buffer 0,05% terlalu sempit, kena noise & biaya)
-LS_MIN_RR = 1.0              # lewati sinyal bila TP/SL < 1 (audit 28 Nov)
 
 # --- MOM_ROC (Momentum lintas-simbol) ---------------------------------------
 MOM_ROC_PERIOD_H = 24        # ROC 24 jam dari candle 1h

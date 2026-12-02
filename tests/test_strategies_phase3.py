@@ -238,7 +238,7 @@ class TestEngineWiring(unittest.TestCase):
 
     def test_ten_strategies_registered(self):
         names = [s.name for s in default_strategies()]
-        self.assertEqual(len(names), 10)
+        self.assertEqual(len(names), 8)
         for n in ("ORDER_FLOW", "FUNDING", "STAT_ARB", "HYBRID"):
             self.assertIn(n, self.eng.strategy_on)
             self.assertIn(n, config.STRATEGY_RISK_PCT)

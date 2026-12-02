@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from luna_futures import analysis, config
 from luna_futures.execution import PaperBroker
 from luna_futures.risk import Intent, RiskEngine
-from luna_futures.strategies import (DonchianBreakout, LiquiditySweep,
+from luna_futures.strategies import (DonchianBreakout,
                                      MomentumROC, Signal, VolatilitySqueeze)
 
 TF = 900_000  # 15m dalam ms
@@ -75,46 +75,6 @@ class TestDonchian(unittest.TestCase):
         self.assertEqual(sig.side, "short")
         self.assertGreater(sig.sl_price, 97.0)
         self.assertLess(sig.sl_price, 101.0)
-
-
-class TestLiquiditySweep(unittest.TestCase):
-    def setUp(self):
-        self.s = LiquiditySweep()
-
-    def _base(self):
-        closes = [100.0] * 31
-        highs = [101.0] * 31
-        lows = [99.0] * 31
-        opens = [100.0] * 31
-        highs[10] = 110.0          # pivot high (5 kiri/kanan lebih rendah)
-        lows[20] = 90.0            # pivot low
-        return closes, highs, lows, opens
-
-    def test_sweep_up_gives_short(self):
-        closes, highs, lows, opens = self._base()
-        closes[30], highs[30], lows[30], opens[30] = 105.0, 112.0, 103.0, 104.0
-        c = mk(closes, highs, lows, opens=opens)
-        sig = self.s.evaluate("ETHUSDT", snap("ETHUSDT", c), c, [])
-        self.assertIsNotNone(sig)
-        self.assertEqual(sig.side, "short")
-        self.assertGreater(sig.sl_price, 112.0)      # di luar ujung wick
-        self.assertAlmostEqual(sig.tp_price, 90.0)   # sisi range berlawanan
-
-    def test_close_stays_above_no_signal(self):
-        closes, highs, lows, opens = self._base()
-        closes[30], highs[30], lows[30], opens[30] = 111.0, 112.0, 103.0, 104.0
-        c = mk(closes, highs, lows, opens=opens)
-        self.assertIsNone(self.s.evaluate("ETHUSDT", snap("ETHUSDT", c), c, []))
-
-    def test_sweep_down_gives_long(self):
-        closes, highs, lows, opens = self._base()
-        closes[30], highs[30], lows[30], opens[30] = 95.0, 97.0, 88.0, 96.0
-        c = mk(closes, highs, lows, opens=opens)
-        sig = self.s.evaluate("ETHUSDT", snap("ETHUSDT", c), c, [])
-        self.assertIsNotNone(sig)
-        self.assertEqual(sig.side, "long")
-        self.assertLess(sig.sl_price, 88.0)
-        self.assertAlmostEqual(sig.tp_price, 110.0)
 
 
 def _h1(start, slope, n=60):
@@ -248,14 +208,14 @@ class TestRiskGuardsBaru(unittest.TestCase):
                                side=side, notional=notional)
 
     def test_konflik_arah_lintas_strategi(self):
-        existing = [self._pos("BTCUSDT", "TF_EMA_CROSS", "long")]
+        existing = [self._pos("BTCUSDT", "BO_DONCHIAN", "long")]
         s = Signal("BO_DONCHIAN", "BTCUSDT", "short", 100.0, 105.0, 90.0, "t")
         d = self.r.evaluate(s, 1000.0, existing)
         self.assertFalse(d.ok)
         self.assertIn("konflik arah", d.reason)
 
     def test_satu_simbol_satu_posisi_tetap_berlaku(self):
-        existing = [self._pos("BTCUSDT", "TF_EMA_CROSS", "long")]
+        existing = [self._pos("BTCUSDT", "BO_DONCHIAN", "long")]
         s = Signal("BO_DONCHIAN", "BTCUSDT", "long", 100.0, 95.0, 115.0, "t")
         d = self.r.evaluate(s, 1000.0, existing)
         self.assertFalse(d.ok)

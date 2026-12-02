@@ -10,7 +10,7 @@ di atas data live. Belum ada jalur order riil, belum ada kunci API.**
 |---|-------|-------|-----|
 | 1 | Market Data Engine | `market_data.py` | Candles multi-TF, order book, trades, funding rate, open interest (Binance USD-M publik: websocket fstream + REST) |
 | 2 | Market Analysis Engine | `analysis.py` | Tren, volatilitas, momentum, classifier rezim (TREND_UP / TREND_DOWN / RANGE / HIGH_VOL) |
-| 3 | Multi-Strategy Engine (CORE) | `strategies.py` | Antarmuka plug-in; 10 strategi, **SEMUA UNPROVEN**: `TF_EMA_CROSS` (Trend Following), `MR_RSI_BB` (Mean Reversion), `BO_DONCHIAN` (Breakout Donchian + trailing 2×ATR), `LS_SWEEP` (Liquidity Sweep pivot 5/5), `MOM_ROC` (Momentum ROC 24 jam lintas-simbol, rebalance 1 jam), `VOL_SQUEEZE` (Volatility: BB di dalam Keltner), `ORDER_FLOW` (imbalance depth + delta taker), `FUNDING` (fade funding ekstrem), `STAT_ARB` (pair berkorelasi, z-score, dollar-neutral), `HYBRID` (konsensus >=2 strategi) |
+| 3 | Multi-Strategy Engine (CORE) | `strategies.py` | Antarmuka plug-in; 8 strategi, **SEMUA UNPROVEN**: `MR_RSI_BB` (Mean Reversion), `BO_DONCHIAN` (Breakout Donchian + trailing 2×ATR), `MOM_ROC` (Momentum ROC 24 jam lintas-simbol, rebalance 1 jam), `VOL_SQUEEZE` (Volatility: BB di dalam Keltner), `ORDER_FLOW` (imbalance depth + delta taker), `FUNDING` (fade funding ekstrem), `STAT_ARB` (pair berkorelasi, z-score, dollar-neutral), `HYBRID` (konsensus >=2 strategi) |
 | 4 | Strategy Selection Engine | `selection.py` | Pencatatan kinerja per strategi + ranking, **mode bayangan (SHADOW)** — belum memilih otomatis |
 | 5 | Portfolio & Risk Engine | `risk.py` | Position sizing, plafon exposure total & per simbol, plafon posisi bersamaan, rem drawdown harian, plafon leverage |
 | 6 | Execution Engine | `execution.py` | **Paper simulator saja**: fill vs order book berjalan, SL/TP, rekonsiliasi ledger. Flag live terkunci mati di `config.py` |
@@ -93,7 +93,7 @@ nyata** lewat `/api/state` — tidak ada angka simulasi di browser:
 - **Maskot pixel-art**: bulan hero 3 varian mood (happy/ok/sad mengikuti
   PnL hari, logika mood v2) + maskot per strategi di kartu strategi &
   feed (TF=Kiko/CAT, MR=Robi/ROBOT, BO_DONCHIAN=Boo/GHOST,
-  MOM_ROC=Kodi/FROG, LS_SWEEP=Hoot/OWL, VOL_SQUEEZE=Bobo/BEAR;
+  MOM_ROC=Kodi/FROG, VOL_SQUEEZE=Bobo/BEAR;
   terkunci: Rubi/FOX, Bati/BAT, Tako/OCTO, Zorp/ALIEN) + bulan kecil
   di kartu berita. Sprite disalin dari mockup user.
 - **Sparkline kartu posisi**: deretan close candle 15m terakhir simbol

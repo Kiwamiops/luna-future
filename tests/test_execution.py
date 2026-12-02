@@ -14,7 +14,7 @@ START = config.PAPER_START_EQUITY  # modal awal paper (kini $50, dulu $1000)
 
 
 def intent(symbol="BTCUSDT", side="long", qty=2.0, sl=95.0, tp=110.0):
-    return Intent("TF_EMA_CROSS", symbol, side, qty, qty * 100.0, 100.0,
+    return Intent("BO_DONCHIAN", symbol, side, qty, qty * 100.0, 100.0,
                   sl, tp, "test")
 
 
