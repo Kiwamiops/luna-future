@@ -65,16 +65,16 @@ class TestRiskBrakeV2(unittest.TestCase):
 
 class TestSelectionProven(unittest.TestCase):
     def test_proven_at_30_trades(self):
-        book = PerformanceBook([FakeStrat("TF_EMA_CROSS")])
-        st = book.stats["TF_EMA_CROSS"]
+        book = PerformanceBook([FakeStrat("BO_DONCHIAN")])
+        st = book.stats["BO_DONCHIAN"]
         self.assertFalse(st.as_dict()["proven"])
         for i in range(29):
-            book.record_close(Fill(time.time(), "CLOSE", i, "TF_EMA_CROSS",
+            book.record_close(Fill(time.time(), "CLOSE", i, "BO_DONCHIAN",
                                    "BTCUSDT", "long", 1.0, 100.0, 0.0,
                                    "TP", 1.0))
         self.assertEqual(st.trades, 29)
         self.assertFalse(st.as_dict()["proven"])
-        book.record_close(Fill(time.time(), "CLOSE", 99, "TF_EMA_CROSS",
+        book.record_close(Fill(time.time(), "CLOSE", 99, "BO_DONCHIAN",
                                "BTCUSDT", "long", 1.0, 100.0, 0.0, "TP", 1.0))
         self.assertEqual(st.trades, 30)
         self.assertTrue(st.as_dict()["proven"])
@@ -82,12 +82,12 @@ class TestSelectionProven(unittest.TestCase):
 
 class TestProvenProfitability(unittest.TestCase):
     def _book(self, pnls):
-        book = PerformanceBook([FakeStrat("TF_EMA_CROSS")])
+        book = PerformanceBook([FakeStrat("BO_DONCHIAN")])
         for i, p in enumerate(pnls):
-            book.record_close(Fill(time.time(), "CLOSE", i, "TF_EMA_CROSS",
+            book.record_close(Fill(time.time(), "CLOSE", i, "BO_DONCHIAN",
                                    "BTCUSDT", "long", 1.0, 100.0, 0.0,
                                    "TP", p))
-        return book.stats["TF_EMA_CROSS"]
+        return book.stats["BO_DONCHIAN"]
 
     def test_losing_strategy_not_proven(self):
         st = self._book([-1.0] * 30)
@@ -179,7 +179,7 @@ class TestEngineControl(EngineCase):
 
     def test_paused_blocks_entries(self):
         book = self._book()
-        sig = Signal("TF_EMA_CROSS", "BTCUSDT", "long", 100.0, 95.0,
+        sig = Signal("BO_DONCHIAN", "BTCUSDT", "long", 100.0, 95.0,
                      110.0, "uji")
         self.eng._process_signal(sig, book)
         self.assertEqual(len(self.eng.broker.positions), 1)
@@ -191,15 +191,15 @@ class TestEngineControl(EngineCase):
 
     def test_strategy_off_blocks_entries(self):
         self.eng._apply_control("strategy",
-                                {"name": "TF_EMA_CROSS", "on": False})
-        sig = Signal("TF_EMA_CROSS", "BTCUSDT", "long", 100.0, 95.0,
+                                {"name": "BO_DONCHIAN", "on": False})
+        sig = Signal("BO_DONCHIAN", "BTCUSDT", "long", 100.0, 95.0,
                      110.0, "uji")
         self.eng._process_signal(sig, self._book())
         self.assertEqual(len(self.eng.broker.positions), 0)
 
     def test_close_and_kill_controls(self):
         book = self._book()
-        sig = Signal("TF_EMA_CROSS", "BTCUSDT", "long", 100.0, 95.0,
+        sig = Signal("BO_DONCHIAN", "BTCUSDT", "long", 100.0, 95.0,
                      110.0, "uji")
         self.eng._process_signal(sig, book)
         self.assertEqual(len(self.eng.broker.positions), 1)

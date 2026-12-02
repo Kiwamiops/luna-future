@@ -305,6 +305,7 @@ class Engine:
         """Isi snap.extra dengan data umpan penuh (funding, OI, order flow)."""
         snap.extra["funding"] = book.funding_rate
         snap.extra["oi"] = book.open_interest
+        snap.extra["oi_change"] = book.oi_change_pct(config.OI_WINDOW_SEC)
         snap.extra["imbalance"] = book.depth_imbalance(config.OF_DEPTH_LEVELS)
         delta, minutes, quote = book.flow_delta(config.OF_FLOW_WINDOW_MIN)
         snap.extra["delta"] = delta

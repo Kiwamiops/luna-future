@@ -24,7 +24,7 @@ from .wsclient import WSClient
 
 class SymbolBook:
     __slots__ = ("symbol", "candles", "bids", "asks", "last_price",
-                 "mark_price", "funding_rate", "open_interest",
+                 "mark_price", "funding_rate", "open_interest", "oi_hist",
                  "agg_trades", "agg_quote", "flow", "bootstrapped", "updated")
 
     def __init__(self, symbol):
@@ -37,6 +37,7 @@ class SymbolBook:
         self.mark_price = 0.0
         self.funding_rate = 0.0
         self.open_interest = 0.0
+        self.oi_hist = deque(maxlen=180)   # (ts, OI) hasil polling
         self.agg_trades = 0
         self.agg_quote = 0.0
         self.flow = {}      # menit-epoch -> [taker_buy_quote, taker_sell_quote]
@@ -51,6 +52,26 @@ class SymbolBook:
 
     def price(self):
         return self.mark_price or self.last_price
+
+    def record_oi(self, oi, ts=None):
+        self.open_interest = oi
+        self.oi_hist.append((ts if ts is not None else time.time(), oi))
+
+    def oi_change_pct(self, window_sec=3600, now=None):
+        """Perubahan open interest (%) selama ~window_sec; None bila riwayat
+        belum cukup (butuh sampel berumur 0,6x-1,5x jendela)."""
+        now = now if now is not None else time.time()
+        if not self.oi_hist or self.open_interest <= 0:
+            return None
+        best = None
+        for ts, oi in self.oi_hist:
+            age = now - ts
+            if 0.6 * window_sec <= age <= 1.5 * window_sec and oi > 0:
+                if best is None or abs(age - window_sec) < abs(best[0] - window_sec):
+                    best = (age, oi)
+        if best is None:
+            return None
+        return (self.open_interest - best[1]) / best[1] * 100.0
 
     def add_trade(self, price, qty, ts_ms, buyer_is_maker):
         """Catat aggTrade ke bucket per menit. buyer_is_maker=True berarti
@@ -368,7 +389,7 @@ class MarketDataEngine:
                     d = await rest.open_interest(sym)
                     book = self.books.get(sym)
                     if book is not None:
-                        book.open_interest = float(d["openInterest"])
+                        book.record_oi(float(d["openInterest"]))
                 except Exception:
                     pass
                 await asyncio.sleep(0.1)

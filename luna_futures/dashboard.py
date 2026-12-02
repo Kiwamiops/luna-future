@@ -620,12 +620,12 @@ SP.MOON_happy=MH;
 SP.MOON_ok=mkMoon('WWWWWWWWWWWW','WWWWmmmmWWWW');
 SP.MOON_sad=mkMoon('WWWWmmmmWWWW','WWWmWWWWmWWW');
 const MAS={
- TF_EMA_CROSS:{sp:'CAT',nm:'Kiko',q:'Ikut arus aja, meong~'},
  MR_RSI_BB:{sp:'ROBOT',nm:'Robi',q:'Semua pasti balik ke rata-rata.'},
  BO_DONCHIAN:{sp:'GHOST',nm:'Boo',q:'Nembus tembok, wuuu!'},
  MOM_ROC:{sp:'FROG',nm:'Kodi',q:'Lompat selagi kencang!'},
- LS_SWEEP:{sp:'OWL',nm:'Hoot',q:'Aku lihat semua stop-loss kalian.'},
  VOL_SQUEEZE:{sp:'BEAR',nm:'Bobo',q:'Pasar goyang? Aku peluk.'},
+ OI_MOMENTUM:{sp:'OWL',nm:'Hoot',q:'Aku lihat semua posisi baru masuk.'},
+ CAPITULATION:{sp:'CAT',nm:'Miko',q:'Panik massal? Aku beli, meong~'},
  ORDER_FLOW:{sp:'FOX',nm:'Rubi',q:'Ngendus aliran order…'},
  FUNDING:{sp:'BAT',nm:'Bati',q:'Funding ekstrem? Gelap-gelapan.'},
  STAT_ARB:{sp:'OCTO',nm:'Tako',q:'Delapan tangan, delapan pasangan.'},
@@ -721,7 +721,7 @@ const ENG=[
  {n:'4. STRATEGY SELECTION ENGINE',d:'Ranking • Korelasi • Pilih Regime'},
  {n:'5. PORTFOLIO & RISK ENGINE',d:'Sizing • Exposure • Drawdown • Leverage'},
  {n:'6. EXECUTION ENGINE',d:'Order • Stop Loss • Take Profit • Rekonsiliasi'}];
-const AGORDER=['TF_EMA_CROSS','MR_RSI_BB','BO_DONCHIAN','MOM_ROC','LS_SWEEP','VOL_SQUEEZE','ORDER_FLOW','FUNDING','STAT_ARB','HYBRID'];
+const AGORDER=['MR_RSI_BB','BO_DONCHIAN','MOM_ROC','VOL_SQUEEZE','ORDER_FLOW','FUNDING','OI_MOMENTUM','CAPITULATION','STAT_ARB','HYBRID'];
 (function(){const p=$('#pipe');
  ENG.forEach((e,i)=>{p.insertAdjacentHTML('beforeend',`<div class="node ${e.core?'core':''}" id="nd${i}"><div class="n"><span>${e.n}</span>${e.core?'<span class="badge s">CORE</span>':''}</div><div class="d">${e.d}</div><div class="m"><i class="dot"></i><span id="nm${i}">—</span></div>${i===2?'<div class="agrow" id="agrow"></div>':''}</div>`);
   if(i<5)p.insertAdjacentHTML('beforeend','<div class="link"><i></i><i></i></div>')});
@@ -841,14 +841,14 @@ function sparkLoop(){if(curTab==='pos'&&S)$$('#poslist .pos:not(.out)').forEach(
 sparkLoop();
 
 /* ====== strategi ====== */
-const CANON=['TF_EMA_CROSS','MR_RSI_BB','BO_DONCHIAN','LS_SWEEP','MOM_ROC','VOL_SQUEEZE','ORDER_FLOW','FUNDING','STAT_ARB','HYBRID'];
+const CANON=['MR_RSI_BB','BO_DONCHIAN','MOM_ROC','VOL_SQUEEZE','ORDER_FLOW','FUNDING','OI_MOMENTUM','CAPITULATION','STAT_ARB','HYBRID'];
 const STR_META={
- TF_EMA_CROSS:{t:'Trend Following',d:'EMA cross · ikut arah tren'},
  MR_RSI_BB:{t:'Mean Reversion',d:'RSI + Bollinger · balik ke rata-rata'},
  BO_DONCHIAN:{t:'Breakout',d:'Donchian 20 + volume · trailing 2x ATR'},
- LS_SWEEP:{t:'Liquidity Sweep',d:'Sapuan swing lalu reversal'},
  MOM_ROC:{t:'Momentum',d:'ROC 24 jam · 3 long / 3 short · rebalance 1 jam'},
  VOL_SQUEEZE:{t:'Volatility',d:'Squeeze BB di dalam Keltner · ATR naik'},
+ OI_MOMENTUM:{t:'Open Interest',d:'Harga + lonjakan OI · uang baru masuk'},
+ CAPITULATION:{t:'Capitulation',d:'Reversal volume ekstrem + wick tolak'},
  ORDER_FLOW:{t:'Order Flow',d:'Order book + aliran trade'},
  FUNDING:{t:'Funding Rate',d:'Fade funding ekstrem'},
  STAT_ARB:{t:'Statistical Arbitrage',d:'Pasangan koin berkorelasi'},
@@ -879,7 +879,7 @@ function renderStr(){
   el.querySelector('[data-sw]').classList.toggle('on',!!st.on);
   const cv=el.querySelector('canvas.px');if(cv)cv.dataset.lock=st.on?'0':'1';
   q('mas').classList.toggle('lk',!st.on)});
- $('#strcount').textContent=(S.strategies||[]).length+'/10';$('#strprog').style.width=((S.strategies||[]).length/10*100)+'%';
+ $('#strcount').textContent=(S.strategies||[]).length+'/'+CANON.length;$('#strprog').style.width=((S.strategies||[]).length/CANON.length*100)+'%';
 }
 $('#strlist').onclick=async e=>{const sw=e.target.closest('[data-sw]');
  if(sw){const st=stratByName(sw.dataset.sw);if(!st)return;const j=await ctl('strategy',{name:st.name,on:!st.on});if(j.ok){toast(st.name+(!st.on?' dinyalakan':' dimatikan'));pull()}return}

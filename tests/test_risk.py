@@ -11,7 +11,7 @@ from luna_futures.strategies import Signal
 
 
 def sig(symbol="BTCUSDT", side="long", entry=100.0, sl=98.0, tp=106.0):
-    return Signal("TF_EMA_CROSS", symbol, side, entry, sl, tp, "test")
+    return Signal("BO_DONCHIAN", symbol, side, entry, sl, tp, "test")
 
 
 def pos(symbol="ETHUSDT", notional=100.0):
