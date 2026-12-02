@@ -482,7 +482,7 @@ canvas.px{image-rendering:pixelated;image-rendering:crisp-edges;display:block;fl
 <!-- STRATEGI -->
 <section class="tab" id="t-str">
   <div class="card" style="--i:0">
-    <h3>Multi-Strategy Engine <span id="strcount">0/8</span></h3>
+    <h3>Multi-Strategy Engine <span id="strcount">0/10</span></h3>
     <div class="pbar"><i id="strprog" style="width:0%"></i></div>
     <div class="dim" style="font-size:11px;margin-top:8px">Strategi “UNPROVEN” baru dipercaya setelah 30 trade. Strategi terkunci belum dibuat.</div>
   </div>
@@ -624,6 +624,8 @@ const MAS={
  BO_DONCHIAN:{sp:'GHOST',nm:'Boo',q:'Nembus tembok, wuuu!'},
  MOM_ROC:{sp:'FROG',nm:'Kodi',q:'Lompat selagi kencang!'},
  VOL_SQUEEZE:{sp:'BEAR',nm:'Bobo',q:'Pasar goyang? Aku peluk.'},
+ OI_MOMENTUM:{sp:'OWL',nm:'Hoot',q:'Aku lihat semua posisi baru masuk.'},
+ CAPITULATION:{sp:'CAT',nm:'Miko',q:'Panik massal? Aku beli, meong~'},
  ORDER_FLOW:{sp:'FOX',nm:'Rubi',q:'Ngendus aliran order…'},
  FUNDING:{sp:'BAT',nm:'Bati',q:'Funding ekstrem? Gelap-gelapan.'},
  STAT_ARB:{sp:'OCTO',nm:'Tako',q:'Delapan tangan, delapan pasangan.'},
@@ -719,7 +721,7 @@ const ENG=[
  {n:'4. STRATEGY SELECTION ENGINE',d:'Ranking • Korelasi • Pilih Regime'},
  {n:'5. PORTFOLIO & RISK ENGINE',d:'Sizing • Exposure • Drawdown • Leverage'},
  {n:'6. EXECUTION ENGINE',d:'Order • Stop Loss • Take Profit • Rekonsiliasi'}];
-const AGORDER=['MR_RSI_BB','BO_DONCHIAN','MOM_ROC','VOL_SQUEEZE','ORDER_FLOW','FUNDING','STAT_ARB','HYBRID'];
+const AGORDER=['MR_RSI_BB','BO_DONCHIAN','MOM_ROC','VOL_SQUEEZE','ORDER_FLOW','FUNDING','OI_MOMENTUM','CAPITULATION','STAT_ARB','HYBRID'];
 (function(){const p=$('#pipe');
  ENG.forEach((e,i)=>{p.insertAdjacentHTML('beforeend',`<div class="node ${e.core?'core':''}" id="nd${i}"><div class="n"><span>${e.n}</span>${e.core?'<span class="badge s">CORE</span>':''}</div><div class="d">${e.d}</div><div class="m"><i class="dot"></i><span id="nm${i}">—</span></div>${i===2?'<div class="agrow" id="agrow"></div>':''}</div>`);
   if(i<5)p.insertAdjacentHTML('beforeend','<div class="link"><i></i><i></i></div>')});
@@ -839,12 +841,14 @@ function sparkLoop(){if(curTab==='pos'&&S)$$('#poslist .pos:not(.out)').forEach(
 sparkLoop();
 
 /* ====== strategi ====== */
-const CANON=['MR_RSI_BB','BO_DONCHIAN','MOM_ROC','VOL_SQUEEZE','ORDER_FLOW','FUNDING','STAT_ARB','HYBRID'];
+const CANON=['MR_RSI_BB','BO_DONCHIAN','MOM_ROC','VOL_SQUEEZE','ORDER_FLOW','FUNDING','OI_MOMENTUM','CAPITULATION','STAT_ARB','HYBRID'];
 const STR_META={
  MR_RSI_BB:{t:'Mean Reversion',d:'RSI + Bollinger · balik ke rata-rata'},
  BO_DONCHIAN:{t:'Breakout',d:'Donchian 20 + volume · trailing 2x ATR'},
  MOM_ROC:{t:'Momentum',d:'ROC 24 jam · 3 long / 3 short · rebalance 1 jam'},
  VOL_SQUEEZE:{t:'Volatility',d:'Squeeze BB di dalam Keltner · ATR naik'},
+ OI_MOMENTUM:{t:'Open Interest',d:'Harga + lonjakan OI · uang baru masuk'},
+ CAPITULATION:{t:'Capitulation',d:'Reversal volume ekstrem + wick tolak'},
  ORDER_FLOW:{t:'Order Flow',d:'Order book + aliran trade'},
  FUNDING:{t:'Funding Rate',d:'Fade funding ekstrem'},
  STAT_ARB:{t:'Statistical Arbitrage',d:'Pasangan koin berkorelasi'},

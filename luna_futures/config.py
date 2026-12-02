@@ -92,6 +92,8 @@ STRATEGY_RISK_PCT = {
     "FUNDING": 0.01,
     "STAT_ARB": 0.01,   # per kaki (SL hanya pengaman; keluar utama = z-score)
     "HYBRID": 0.01,
+    "OI_MOMENTUM": 0.01,
+    "CAPITULATION": 0.01,
 }
 STRATEGY_MAX_POSITIONS = {
     "MR_RSI_BB": 5,
@@ -102,6 +104,8 @@ STRATEGY_MAX_POSITIONS = {
     "FUNDING": 5,
     "STAT_ARB": 4,      # 2 pair x 2 kaki
     "HYBRID": 5,
+    "OI_MOMENTUM": 5,
+    "CAPITULATION": 5,
 }
 # Aturan umum: DILARANG posisi berlawanan di simbol yang sama dari strategi
 # berbeda — ditegakkan Risk Engine sebelum order paper diterima.
@@ -170,6 +174,24 @@ SA_CORR_SKIP_H = 6           # korelasi dihitung tanpa 6 jam terakhir (agar
                              # dislokasi yang sedang terbentuk tak merusak korelasi)
 SA_SL_ATR_MULT = 2.5         # SL per kaki = 2,5x ATR 1h (pengaman; keluar utama = z)
 SA_TP_ATR_MULT = 6.0
+
+# --- OI_MOMENTUM (open interest + harga, 3 Des 2026) ---------------------------
+OI_WINDOW_SEC = 3600         # jendela perubahan open interest
+OI_MIN_CHANGE_PCT = 2.0      # OI naik >= 2% dalam jendela = posisi baru masuk
+OI_MIN_MOVE_ATR = 1.0        # candle 15m terakhir bergerak >= 1x ATR searah
+OI_SL_ATR_MULT = 1.5
+OI_TP_ATR_MULT = 3.0         # RR 1:2
+
+# --- CAPITULATION (reversal setelah panik/euforia) -----------------------------
+CAP_VOL_MULT = 3.0           # volume candle >= 3x rata-rata 20
+CAP_RANGE_ATR = 2.0          # rentang candle >= 2x ATR
+CAP_WICK_FRAC = 0.55         # wick penolakan >= 55% rentang candle
+CAP_RSI_OVERSOLD = 30.0
+CAP_RSI_OVERBOUGHT = 70.0
+CAP_SL_WICK_FRAC = 0.5       # SL di tengah wick penolakan (0,5 = separuh wick)
+CAP_SL_ATR_PAD = 0.25        # + cadangan 0,25x ATR di luar titik itu
+CAP_TP_RANGE_FRAC = 0.8      # TP = close +/- 0,8x rentang candle
+CAP_MIN_RR = 1.2
 
 # --- HYBRID (konsensus beberapa strategi) -------------------------------------
 HYB_MIN_AGREE = 2            # minimal strategi BERBEDA yang searah

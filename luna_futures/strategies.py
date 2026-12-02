@@ -412,6 +412,93 @@ class FundingFade(StrategyBase):
         return None
 
 
+class OIMomentum(StrategyBase):
+    """Open interest + harga: pergerakan searah yang didukung posisi BARU.
+
+    Long: candle 15m terakhir naik >= 1x ATR, harga di atas EMA20, open
+    interest naik >= 2% dalam 1 jam (uang baru masuk, bukan sekadar short
+    covering), tren 1h tidak melawan. Short = cermin (harga turun + OI naik).
+    Tanpa riwayat OI >= ~40 menit (setelah restart) tidak ada sinyal.
+    """
+    name = "OI_MOMENTUM"
+    family = "Open Interest"
+
+    def evaluate(self, symbol, snap, c15, c1h):
+        oi = snap.extra.get("oi_change")
+        if oi is None or snap.atr14 is None or not c15 \
+                or snap.ema_fast is None or snap.regime == "HIGH_VOL":
+            return None
+        if oi < config.OI_MIN_CHANGE_PCT:
+            return None
+        last = c15[-1]
+        price, atr = snap.price, snap.atr14
+        move = last["c"] - last["o"]
+        if move >= config.OI_MIN_MOVE_ATR * atr and price > snap.ema_fast \
+                and snap.htf_trend != "down":
+            return Signal(self.name, symbol, "long", price,
+                          price - config.OI_SL_ATR_MULT * atr,
+                          price + config.OI_TP_ATR_MULT * atr,
+                          f"harga naik {move / atr:.1f}xATR + OI {oi:+.1f}%/jam",
+                          time.time())
+        if -move >= config.OI_MIN_MOVE_ATR * atr and price < snap.ema_fast \
+                and snap.htf_trend != "up":
+            return Signal(self.name, symbol, "short", price,
+                          price + config.OI_SL_ATR_MULT * atr,
+                          price - config.OI_TP_ATR_MULT * atr,
+                          f"harga turun {-move / atr:.1f}xATR + OI {oi:+.1f}%/jam",
+                          time.time())
+        return None
+
+
+class Capitulation(StrategyBase):
+    """Reversal setelah kapitulasi: lonjakan volume + candle ekstrem + wick tolak.
+
+    Long: candle 15m terakhir rentangnya >= 2x ATR, volume >= 3x rata-rata,
+    wick bawah >= 55% rentang (harga ditolak dari bawah) dan RSI <= 30.
+    Short = cermin (wick atas, RSI >= 70). SL di bawah TENGAH wick penolakan
+    (bila separuh wick hilang, penolakan gagal), TP = pantulan 0,8x rentang;
+    sinyal dilewati bila RR < 1,2. Hanya jalan di candle besar, sehingga
+    jarak SL umumnya lolos gerbang biaya.
+    """
+    name = "CAPITULATION"
+    family = "Reversal"
+
+    def evaluate(self, symbol, snap, c15, c1h):
+        if len(c15) < 22 or snap.atr14 is None or snap.rsi14 is None:
+            return None
+        last = c15[-1]
+        vols = [c["v"] for c in c15[-21:-1]]
+        vavg = sum(vols) / len(vols)
+        rng = last["h"] - last["l"]
+        atr = snap.atr14
+        if vavg <= 0 or rng <= 0 or last["v"] < config.CAP_VOL_MULT * vavg \
+                or rng < config.CAP_RANGE_ATR * atr:
+            return None
+        price = snap.price
+        lower_wick = min(last["o"], last["c"]) - last["l"]
+        upper_wick = last["h"] - max(last["o"], last["c"])
+        pad = config.CAP_SL_ATR_PAD * atr
+        if lower_wick >= config.CAP_WICK_FRAC * rng \
+                and snap.rsi14 <= config.CAP_RSI_OVERSOLD:
+            sl = last["l"] + config.CAP_SL_WICK_FRAC * lower_wick - pad
+            tp = price + config.CAP_TP_RANGE_FRAC * rng
+            if price > sl and (tp - price) >= config.CAP_MIN_RR * (price - sl):
+                return Signal(self.name, symbol, "long", price, sl, tp,
+                              f"kapitulasi: vol {last['v'] / vavg:.1f}x, wick bawah "
+                              f"{lower_wick / rng * 100:.0f}%, RSI {snap.rsi14:.0f}",
+                              time.time())
+        if upper_wick >= config.CAP_WICK_FRAC * rng \
+                and snap.rsi14 >= config.CAP_RSI_OVERBOUGHT:
+            sl = last["h"] - config.CAP_SL_WICK_FRAC * upper_wick + pad
+            tp = price - config.CAP_TP_RANGE_FRAC * rng
+            if price < sl and (price - tp) >= config.CAP_MIN_RR * (sl - price):
+                return Signal(self.name, symbol, "short", price, sl, tp,
+                              f"euforia: vol {last['v'] / vavg:.1f}x, wick atas "
+                              f"{upper_wick / rng * 100:.0f}%, RSI {snap.rsi14:.0f}",
+                              time.time())
+        return None
+
+
 class StatArb(StrategyBase):
     """Arbitrase statistik: pasangan koin berkorelasi tinggi, dollar-neutral.
 
@@ -609,4 +696,5 @@ class HybridConsensus(StrategyBase):
 def default_strategies():
     return [MeanReversion(), DonchianBreakout(),
             MomentumROC(), VolatilitySqueeze(),
-            OrderFlow(), FundingFade(), StatArb(), HybridConsensus()]
+            OrderFlow(), FundingFade(), OIMomentum(), Capitulation(),
+            StatArb(), HybridConsensus()]

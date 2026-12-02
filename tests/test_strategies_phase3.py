@@ -13,7 +13,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from luna_futures import analysis, config
 from luna_futures.engine import Engine
 from luna_futures.market_data import SymbolBook
-from luna_futures.strategies import (FundingFade, HybridConsensus, OrderFlow,
+from luna_futures.strategies import (Capitulation, FundingFade,
+                                     HybridConsensus, OIMomentum, OrderFlow,
                                      Signal, StatArb, default_strategies)
 
 
@@ -110,6 +111,100 @@ class TestFunding(unittest.TestCase):
         c = candles(80, up=True, step=0.05)       # naik: jangan fade dulu
         self.assertIsNone(FundingFade().evaluate(
             "X", snap_for(c, funding=0.0006), c, []))
+
+
+def spike_candles(kind):
+    """40 candle tenang lalu satu candle kapitulasi (kind: 'long' | 'short')."""
+    c = []
+    for i in range(40):
+        p = 100.0 + (i % 3) * 0.1
+        c.append({"t": i * 900_000, "o": p, "h": p + 0.3, "l": p - 0.3,
+                  "c": p + 0.05, "v": 10.0})
+    if kind == "long":    # turun tajam, ditolak dari bawah
+        c.append({"t": 40 * 900_000, "o": 100.0, "h": 100.2, "l": 96.0,
+                  "c": 99.6, "v": 80.0})
+    else:                 # naik tajam, ditolak dari atas
+        c.append({"t": 40 * 900_000, "o": 100.0, "h": 104.0, "l": 99.8,
+                  "c": 100.4, "v": 80.0})
+    return c
+
+
+class TestCapitulation(unittest.TestCase):
+    def _snap(self, c, rsi):
+        s = analysis.analyze("X", c)
+        s.rsi14 = rsi
+        s.price = c[-1]["c"]
+        return s
+
+    def test_long_after_capitulation(self):
+        c = spike_candles("long")
+        sig = Capitulation().evaluate("X", self._snap(c, 22.0), c, [])
+        self.assertIsNotNone(sig)
+        self.assertEqual(sig.side, "long")
+        self.assertLess(sig.sl_price, sig.entry_ref)
+        self.assertGreater(sig.sl_price, 96.0)     # di tengah wick, bukan di ujung
+        self.assertGreater(sig.tp_price, sig.entry_ref)
+
+    def test_short_after_euphoria(self):
+        c = spike_candles("short")
+        sig = Capitulation().evaluate("X", self._snap(c, 80.0), c, [])
+        self.assertIsNotNone(sig)
+        self.assertEqual(sig.side, "short")
+
+    def test_requires_volume_and_rsi(self):
+        c = spike_candles("long")
+        self.assertIsNone(Capitulation().evaluate(
+            "X", self._snap(c, 55.0), c, []))           # RSI netral
+        c[-1]["v"] = 12.0
+        self.assertIsNone(Capitulation().evaluate(
+            "X", self._snap(c, 22.0), c, []))           # volume biasa
+
+
+class TestOIMomentum(unittest.TestCase):
+    def _c(self, up=True):
+        c = candles(80, up=up, step=0.05 if up else -0.05)
+        last = c[-1]
+        if up:
+            last["o"], last["c"], last["h"] = last["c"] - 1.2, last["c"], last["c"] + 0.1
+        else:
+            last["o"], last["c"], last["l"] = last["c"] + 1.2, last["c"], last["c"] - 0.1
+        return c
+
+    def test_long_with_oi_surge(self):
+        c = self._c(True)
+        sig = OIMomentum().evaluate("X", snap_for(c, oi_change=3.5), c, [])
+        self.assertIsNotNone(sig)
+        self.assertEqual(sig.side, "long")
+
+    def test_short_with_oi_surge(self):
+        c = self._c(False)
+        sig = OIMomentum().evaluate("X", snap_for(c, oi_change=3.5), c, [])
+        self.assertIsNotNone(sig)
+        self.assertEqual(sig.side, "short")
+
+    def test_no_signal_without_oi_growth_or_history(self):
+        c = self._c(True)
+        self.assertIsNone(OIMomentum().evaluate(
+            "X", snap_for(c, oi_change=0.5), c, []))
+        self.assertIsNone(OIMomentum().evaluate(
+            "X", snap_for(c, oi_change=None), c, []))
+
+
+class TestOIHistory(unittest.TestCase):
+    def test_oi_change_pct(self):
+        b = SymbolBook("X")
+        now = 1_700_000_000.0
+        b.record_oi(1000.0, now - 3600)
+        b.record_oi(1030.0, now - 1800)
+        b.record_oi(1050.0, now)
+        self.assertAlmostEqual(b.oi_change_pct(3600, now=now), 5.0)
+
+    def test_none_when_history_too_short(self):
+        b = SymbolBook("X")
+        now = 1_700_000_000.0
+        b.record_oi(1000.0, now - 60)
+        b.record_oi(1010.0, now)
+        self.assertIsNone(b.oi_change_pct(3600, now=now))
 
 
 def mk(strategy, side, ts, entry=100.0, sl=98.0, tp=104.0):
@@ -238,8 +333,9 @@ class TestEngineWiring(unittest.TestCase):
 
     def test_ten_strategies_registered(self):
         names = [s.name for s in default_strategies()]
-        self.assertEqual(len(names), 8)
-        for n in ("ORDER_FLOW", "FUNDING", "STAT_ARB", "HYBRID"):
+        self.assertEqual(len(names), 10)
+        for n in ("ORDER_FLOW", "FUNDING", "OI_MOMENTUM", "CAPITULATION",
+                  "STAT_ARB", "HYBRID"):
             self.assertIn(n, self.eng.strategy_on)
             self.assertIn(n, config.STRATEGY_RISK_PCT)
             self.assertIn(n, config.STRATEGY_MAX_POSITIONS)
