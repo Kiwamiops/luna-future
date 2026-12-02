@@ -90,6 +90,10 @@ STRATEGY_RISK_PCT = {
     "LS_SWEEP": 0.01,
     "MOM_ROC": 0.005,   # portofolio 6 posisi: risiko per trade setengah
     "VOL_SQUEEZE": 0.01,
+    "ORDER_FLOW": 0.01,
+    "FUNDING": 0.01,
+    "STAT_ARB": 0.01,   # per kaki (SL hanya pengaman; keluar utama = z-score)
+    "HYBRID": 0.01,
 }
 STRATEGY_MAX_POSITIONS = {
     "TF_EMA_CROSS": 5,
@@ -98,6 +102,10 @@ STRATEGY_MAX_POSITIONS = {
     "LS_SWEEP": 5,
     "MOM_ROC": 6,       # minimal 6: 3 long + 3 short
     "VOL_SQUEEZE": 5,
+    "ORDER_FLOW": 5,
+    "FUNDING": 5,
+    "STAT_ARB": 4,      # 2 pair x 2 kaki
+    "HYBRID": 5,
 }
 # Aturan umum: DILARANG posisi berlawanan di simbol yang sama dari strategi
 # berbeda — ditegakkan Risk Engine sebelum order paper diterima.
@@ -145,6 +153,41 @@ VOL_KC_PERIOD = 20
 VOL_KC_MULT = 1.5            # Keltner(20, 1,5)
 VOL_SL_ATR_MULT = 1.5        # SL 1,5x ATR
 VOL_TP_ATR_MULT = 4.5        # TP 4,5x ATR (RR 1:3 dari SL)
+
+# --- ORDER_FLOW (order book + aliran trade, 2 Des 2026) --------------------
+OF_DEPTH_LEVELS = 10         # level order book yang dihitung
+OF_IMBALANCE_MIN = 0.25      # |(bid-ask)/(bid+ask)| notional minimal
+OF_FLOW_WINDOW_MIN = 15      # jendela delta taker (menit)
+OF_DELTA_MIN = 0.15          # |(buy-sell)/(buy+sell)| taker minimal
+OF_MIN_FLOW_MINUTES = 10     # data aliran minimal (menit) sebelum boleh sinyal
+OF_MIN_FLOW_QUOTE = 100_000.0  # volume taker minimal di jendela (USDT)
+OF_SL_ATR_MULT = 1.5
+OF_TP_ATR_MULT = 3.0         # RR 1:2
+
+# --- FUNDING (fade funding ekstrem) -----------------------------------------
+FR_EXTREME = 0.0003          # |funding| >= 0,03% per periode dianggap ekstrem
+FR_SL_ATR_MULT = 2.0
+FR_TP_ATR_MULT = 3.0         # RR 1:1,5
+
+# --- STAT_ARB (pasangan koin berkorelasi, portofolio, rebalance 1 jam) -------
+SA_LOOKBACK_H = 72           # jendela korelasi & z-score (candle 1h)
+SA_CORR_MIN = 0.80           # korelasi return 1h minimal
+SA_Z_ENTRY = 2.0             # masuk saat |z| spread >= 2
+SA_Z_EXIT = 0.5              # keluar saat |z| <= 0,5 (spread kembali normal)
+SA_Z_STOP = 3.5              # keluar paksa saat |z| >= 3,5
+SA_MIN_DEV_PCT = 1.2         # simpangan spread minimal (%) agar menutup biaya 4 sisi
+SA_MAX_PAIRS = 2
+SA_MAX_HOLD_SEC = 48 * 3600
+SA_REBALANCE_SEC = 3600
+SA_CORR_SKIP_H = 6           # korelasi dihitung tanpa 6 jam terakhir (agar
+                             # dislokasi yang sedang terbentuk tak merusak korelasi)
+SA_SL_ATR_MULT = 2.5         # SL per kaki = 2,5x ATR 1h (pengaman; keluar utama = z)
+SA_TP_ATR_MULT = 6.0
+
+# --- HYBRID (konsensus beberapa strategi) -------------------------------------
+HYB_MIN_AGREE = 2            # minimal strategi BERBEDA yang searah
+HYB_WINDOW_SEC = 3600        # jendela sinyal yang dihitung
+HYB_MIN_RR = 1.2
 
 # ---------------------------------------------------------------------------
 # Dashboard v2 — riwayat ekuitas, ambang PROVEN, kontrol operator

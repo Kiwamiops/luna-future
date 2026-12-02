@@ -841,19 +841,19 @@ function sparkLoop(){if(curTab==='pos'&&S)$$('#poslist .pos:not(.out)').forEach(
 sparkLoop();
 
 /* ====== strategi ====== */
-const CANON=['TF_EMA_CROSS','MR_RSI_BB','BO_DONCHIAN','LS_SWEEP','MOM_ROC','VOL_SQUEEZE'];
+const CANON=['TF_EMA_CROSS','MR_RSI_BB','BO_DONCHIAN','LS_SWEEP','MOM_ROC','VOL_SQUEEZE','ORDER_FLOW','FUNDING','STAT_ARB','HYBRID'];
 const STR_META={
  TF_EMA_CROSS:{t:'Trend Following',d:'EMA cross · ikut arah tren'},
  MR_RSI_BB:{t:'Mean Reversion',d:'RSI + Bollinger · balik ke rata-rata'},
  BO_DONCHIAN:{t:'Breakout',d:'Donchian 20 + volume · trailing 2x ATR'},
  LS_SWEEP:{t:'Liquidity Sweep',d:'Sapuan swing lalu reversal'},
  MOM_ROC:{t:'Momentum',d:'ROC 24 jam · 3 long / 3 short · rebalance 1 jam'},
- VOL_SQUEEZE:{t:'Volatility',d:'Squeeze BB di dalam Keltner · ATR naik'}};
-const LOCKED=[
- {t:'Order Flow',id:'ORDER_FLOW',d:'Order book + aliran trade'},
- {t:'Funding Rate',id:'FUNDING',d:'Fade funding ekstrem'},
- {t:'Statistical Arbitrage',id:'STAT_ARB',d:'Pasangan koin berkorelasi'},
- {t:'Hybrid Strategy',id:'HYBRID',d:'Gabungan sinyal strategi lain'}];
+ VOL_SQUEEZE:{t:'Volatility',d:'Squeeze BB di dalam Keltner · ATR naik'},
+ ORDER_FLOW:{t:'Order Flow',d:'Order book + aliran trade'},
+ FUNDING:{t:'Funding Rate',d:'Fade funding ekstrem'},
+ STAT_ARB:{t:'Statistical Arbitrage',d:'Pasangan koin berkorelasi'},
+ HYBRID:{t:'Hybrid Strategy',d:'Konsensus 2+ strategi'}};
+const LOCKED=[];
 let strBuilt=false;
 function buildStr(){
  const real=CANON.map((n,i)=>{const m=STR_META[n],M=MAS[n];return `<div class="card st" style="--i:${i}" data-name="${n}">

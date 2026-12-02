@@ -41,6 +41,11 @@ class Engine:
         self.strategies = default_strategies()
         self.momentum = next(
             (s for s in self.strategies if s.name == "MOM_ROC"), None)
+        self.statarb = next(
+            (s for s in self.strategies if s.name == "STAT_ARB"), None)
+        self.hybrid = next(
+            (s for s in self.strategies if s.name == "HYBRID"), None)
+        self._recent = {}            # symbol -> [Signal] untuk konsensus HYBRID
         self.selection = PerformanceBook(self.strategies)
         self._queue = asyncio.Queue()
         self._cooldowns = {}
@@ -266,10 +271,10 @@ class Engine:
         if len(c15) < 60:
             return
         snap = analysis.analyze(symbol, c15, c1h)
-        snap.extra["funding"] = book.funding_rate
-        snap.extra["oi"] = book.open_interest
+        self._enrich(snap, book)
         self.snaps[symbol] = snap
 
+        batch = []
         for strat in self.strategies:
             if not self.strategy_on.get(strat.name, True):
                 continue  # strategi dimatikan operator (dashboard)
@@ -285,18 +290,62 @@ class Engine:
             if sig is None:
                 continue
             self._cooldowns[key] = time.time()
+            batch.append(sig)
+            self._recent.setdefault(symbol, []).append(sig)
+        # HYBRID diproses lebih dulu: konsensus mendapat prioritas atas
+        # sinyal komponennya (satu posisi per simbol).
+        hyb = self._hybrid_signal(symbol, snap)
+        if hyb is not None:
+            self._process_signal(hyb, book)
+        for sig in batch:
             self._process_signal(sig, book)
+
+    @staticmethod
+    def _enrich(snap, book):
+        """Isi snap.extra dengan data umpan penuh (funding, OI, order flow)."""
+        snap.extra["funding"] = book.funding_rate
+        snap.extra["oi"] = book.open_interest
+        snap.extra["imbalance"] = book.depth_imbalance(config.OF_DEPTH_LEVELS)
+        delta, minutes, quote = book.flow_delta(config.OF_FLOW_WINDOW_MIN)
+        snap.extra["delta"] = delta
+        snap.extra["flow_minutes"] = minutes
+        snap.extra["flow_quote"] = quote
+
+    def _hybrid_signal(self, symbol, snap):
+        """Konsensus HYBRID dari sinyal strategi lain; konsumsi bila terbit."""
+        hs = self.hybrid
+        now = time.time()
+        recent = [s for s in self._recent.get(symbol, [])
+                  if now - s.ts <= config.HYB_WINDOW_SEC]
+        if recent:
+            self._recent[symbol] = recent
+        else:
+            self._recent.pop(symbol, None)
+        if hs is None or not self.strategy_on.get(hs.name, True):
+            return None
+        key = (hs.name, symbol)
+        if now - self._cooldowns.get(key, 0) < config.SIGNAL_COOLDOWN_SEC:
+            return None
+        try:
+            sig = hs.evaluate_ensemble(symbol, snap, recent, now)
+        except Exception as e:
+            self._log(f"HYBRID {symbol}: error {e}")
+            return None
+        if sig is not None:
+            self._cooldowns[key] = now
+            self._recent.pop(symbol, None)   # sinyal dikonsumsi
+        return sig
 
     def _process_signal(self, sig, book):
         """Jalur bersama: catat sinyal -> gerbang risk -> order paper."""
         if self.paused:
             self._log(f"sinyal {sig.strategy} {sig.symbol} diabaikan "
                       f"— bot dijeda")
-            return
+            return False
         if not self.strategy_on.get(sig.strategy, True):
             self._log(f"sinyal {sig.strategy} {sig.symbol} diabaikan "
                       f"— strategi OFF")
-            return
+            return False
         self.selection.record_signal(sig.strategy)
         self._log(f"sinyal {sig.strategy} {sig.symbol} {sig.side} "
                   f"@ {sig.entry_ref:.4f} — {sig.reason}")
@@ -306,13 +355,121 @@ class Engine:
                                       list(self.broker.positions.values()))
         if not decision.ok:
             self._log(f"risk tolak {sig.symbol}: {decision.reason}")
-            return
+            return False
         fill = self.broker.open_position(decision.intent,
                                          book.best_bid(), book.best_ask())
         if fill:
             self._log(f"PAPER OPEN {sig.symbol} {fill.side} "
                       f"qty={fill.qty:.5f} @ {fill.price:.4f} "
                       f"({fill.strategy})")
+            return True
+        return False
+
+    def _process_group(self, sigs):
+        """Kaki pair (STAT_ARB) masuk bersamaan atau tidak sama sekali."""
+        if self.paused or not all(self.strategy_on.get(s.strategy, True)
+                                  for s in sigs):
+            return
+        marks = self._marks()
+        equity = self.broker.equity(marks)
+        positions = list(self.broker.positions.values())
+        for s in sigs:
+            self.selection.record_signal(s.strategy)
+            if self.md.books.get(s.symbol) is None:
+                self._log(f"pair {s.group} batal: data {s.symbol} tidak ada")
+                return
+        for s in sigs:
+            d = self.risk.evaluate(s, equity, positions)
+            if not d.ok:
+                self._log(f"pair {s.group} batal: risk tolak {s.symbol} "
+                          f"— {d.reason}")
+                return
+        opened = []
+        for s in sigs:
+            self._log(f"sinyal {s.strategy} {s.symbol} {s.side} "
+                      f"@ {s.entry_ref:.4f} — {s.reason}")
+            ok = self._process_signal_no_record(s, self.md.books[s.symbol])
+            if not ok:
+                # kaki kedua gagal: tutup kaki pertama agar tidak telanjang
+                for pos in opened:
+                    mark = marks.get(pos.symbol) or pos.entry_price
+                    fill = self.broker.close_position(
+                        pos, mark, "PAIR_BROKEN: kaki lawan gagal terbuka")
+                    self.selection.record_close(fill)
+                self._log(f"pair {s.group} dibatalkan: kaki {s.symbol} gagal")
+                return
+            opened.extend(p for p in self.broker.positions.values()
+                          if p.symbol == s.symbol
+                          and p.strategy == s.strategy)
+
+    def _process_signal_no_record(self, sig, book):
+        """Seperti _process_signal tetapi sinyal sudah dicatat pemanggil."""
+        marks = self._marks()
+        equity = self.broker.equity(marks)
+        decision = self.risk.evaluate(sig, equity,
+                                      list(self.broker.positions.values()))
+        if not decision.ok:
+            self._log(f"risk tolak {sig.symbol}: {decision.reason}")
+            return False
+        fill = self.broker.open_position(decision.intent,
+                                         book.best_bid(), book.best_ask())
+        if fill:
+            self._log(f"PAPER OPEN {sig.symbol} {fill.side} "
+                      f"qty={fill.qty:.5f} @ {fill.price:.4f} "
+                      f"({fill.strategy})")
+            return True
+        return False
+
+    def _apply_exits(self, exits, prefix):
+        for cr in exits:
+            pos = next((p for p in self.broker.positions.values()
+                        if p.strategy == cr.strategy
+                        and p.symbol == cr.symbol), None)
+            book = self.md.books.get(cr.symbol)
+            if pos is None:
+                continue
+            mark = book.price() if book is not None else pos.entry_price
+            fill = self.broker.close_position(pos, mark,
+                                              f"{prefix}: {cr.reason}")
+            self.selection.record_close(fill)
+            self._log(f"PAPER CLOSE {fill.symbol} {prefix}: {cr.reason} "
+                      f"@ {fill.price:.4f} pnl {fill.pnl:+.2f} "
+                      f"({fill.strategy})")
+
+    def _maybe_rebalance_statarb(self):
+        """Pindai pair STAT_ARB tiap config.SA_REBALANCE_SEC (portofolio)."""
+        strat = self.statarb
+        if strat is None:
+            return
+        now = time.time()
+        if now - strat.last_rebalance < config.SA_REBALANCE_SEC:
+            return
+        now_ms = int(now * 1000)
+        candles_by_symbol = {}
+        for sym, book in self.md.books.items():
+            if not book.bootstrapped:
+                continue
+            c1h = closed_only(list(book.candles["1h"]), "1h", now_ms)
+            if len(c1h) >= config.SA_LOOKBACK_H + 1:
+                candles_by_symbol[sym] = ([], c1h)
+        if len(candles_by_symbol) < 4:
+            return  # data belum cukup; coba lagi pada putaran berikut
+        strat.last_rebalance = now
+        try:
+            entries, exits = strat.evaluate_portfolio(
+                self.snaps, candles_by_symbol,
+                list(self.broker.positions.values()))
+        except Exception as e:
+            self._log(f"STAT_ARB scan error: {e}")
+            return
+        self._apply_exits(exits, "SA_EXIT")
+        if not self.strategy_on.get(strat.name, True):
+            return
+        groups = {}
+        for sig in entries:
+            groups.setdefault(sig.group, []).append(sig)
+        for sigs in groups.values():
+            self._process_group(sigs)
 
     def _maybe_rebalance_momentum(self):
         """Rebalance MOM_ROC tiap config.MOM_REBALANCE_SEC (portofolio)."""
@@ -345,19 +502,7 @@ class Engine:
         if strat.last_atr_filtered:
             self._log(f"MOM_ROC: {strat.last_atr_filtered} simbol tersaring "
                       f"filter ATR (> {config.MOM_MAX_ATR_PCT}%)")
-        for cr in exits:
-            pos = next((p for p in self.broker.positions.values()
-                        if p.strategy == cr.strategy
-                        and p.symbol == cr.symbol), None)
-            book = self.md.books.get(cr.symbol)
-            if pos is None or book is None:
-                continue
-            fill = self.broker.close_position(pos, book.price(),
-                                               f"MOM_EXIT: {cr.reason}")
-            self.selection.record_close(fill)
-            self._log(f"PAPER CLOSE {fill.symbol} MOM_EXIT: {cr.reason} "
-                      f"@ {fill.price:.4f} pnl {fill.pnl:+.2f} "
-                      f"({fill.strategy})")
+        self._apply_exits(exits, "MOM_EXIT")
         for sig in entries:
             book = self.md.books.get(sig.symbol)
             if book is not None:
@@ -377,6 +522,7 @@ class Engine:
                     self._bootstrapped_seen.add(sym)
                     self._evaluate_symbol(sym)
             self._maybe_rebalance_momentum()
+            self._maybe_rebalance_statarb()
 
     async def _monitor_loop(self):
         last_reconcile = 0.0
@@ -425,8 +571,7 @@ class Engine:
             c1h = closed_only(list(book.candles["1h"]), "1h", now_ms)
             if len(c15) >= 60:
                 snap = analysis.analyze(sym, c15, c1h)
-                snap.extra["funding"] = book.funding_rate
-                snap.extra["oi"] = book.open_interest
+                self._enrich(snap, book)
                 self.snaps[sym] = snap
 
     # ------------------------------------------------------------------

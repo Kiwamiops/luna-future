@@ -11,7 +11,9 @@ sebagai bukti apa pun.
 VOL_SQUEEZE) — SEMUA juga UNPROVEN. Semua parameter ada di config.py.
 Aturan murni, tanpa LLM.
 """
+import math
 import time
+from collections import Counter
 from dataclasses import dataclass
 
 from . import analysis, config
@@ -28,6 +30,7 @@ class Signal:
     reason: str
     ts: float = 0.0
     trailing_atr_mult: float = 0.0   # >0: trailing stop sebesar ini x ATR
+    group: str = ""                  # id pair (STAT_ARB): kaki harus masuk bersamaan
 
 
 @dataclass
@@ -437,6 +440,278 @@ class VolatilitySqueeze(StrategyBase):
         return None
 
 
+class OrderFlow(StrategyBase):
+    """Order book + aliran trade: imbalance depth DAN delta taker searah.
+
+    Long: bid notional jauh > ask di 10 level teratas, taker buy dominan di
+    15 menit terakhir, candle 15m terakhir naik & di atas EMA20, tren 1h
+    tidak melawan. Short = cermin. Data aliran hanya ada sejak bot menyala,
+    jadi wajib >= OF_MIN_FLOW_MINUTES menit data (tanpa itu: tidak ada sinyal).
+    """
+    name = "ORDER_FLOW"
+    family = "Order Flow"
+
+    def evaluate(self, symbol, snap, c15, c1h):
+        ex = snap.extra
+        imb, delta = ex.get("imbalance"), ex.get("delta")
+        if imb is None or delta is None or snap.atr14 is None or not c15:
+            return None
+        if ex.get("flow_minutes", 0) < config.OF_MIN_FLOW_MINUTES \
+                or ex.get("flow_quote", 0.0) < config.OF_MIN_FLOW_QUOTE:
+            return None
+        if snap.regime == "HIGH_VOL" or snap.ema_fast is None:
+            return None
+        last = c15[-1]
+        price, atr = snap.price, snap.atr14
+        if (imb >= config.OF_IMBALANCE_MIN and delta >= config.OF_DELTA_MIN
+                and last["c"] > last["o"] and price > snap.ema_fast
+                and snap.htf_trend != "down"):
+            return Signal(self.name, symbol, "long", price,
+                          price - config.OF_SL_ATR_MULT * atr,
+                          price + config.OF_TP_ATR_MULT * atr,
+                          f"bid dominan {imb:+.2f} + taker buy {delta:+.2f}",
+                          time.time())
+        if (imb <= -config.OF_IMBALANCE_MIN and delta <= -config.OF_DELTA_MIN
+                and last["c"] < last["o"] and price < snap.ema_fast
+                and snap.htf_trend != "up"):
+            return Signal(self.name, symbol, "short", price,
+                          price + config.OF_SL_ATR_MULT * atr,
+                          price - config.OF_TP_ATR_MULT * atr,
+                          f"ask dominan {imb:+.2f} + taker sell {delta:+.2f}",
+                          time.time())
+        return None
+
+
+class FundingFade(StrategyBase):
+    """Fade funding ekstrem: pihak yang ramai dibayar mahal, rawan likuidasi.
+
+    Funding sangat positif (long ramai) -> short HANYA setelah momentum
+    retak (candle 15m turun & harga di bawah EMA20). Funding sangat negatif
+    -> long dengan syarat cermin. Tanpa konfirmasi harga tidak masuk, karena
+    funding ekstrem bisa bertahan lama di tren kuat.
+    """
+    name = "FUNDING"
+    family = "Funding Rate"
+
+    def evaluate(self, symbol, snap, c15, c1h):
+        fr = snap.extra.get("funding")
+        if fr is None or snap.atr14 is None or not c15 \
+                or snap.ema_fast is None:
+            return None
+        if abs(fr) < config.FR_EXTREME:
+            return None
+        last = c15[-1]
+        price, atr = snap.price, snap.atr14
+        if fr > 0 and last["c"] < last["o"] and price < snap.ema_fast:
+            return Signal(self.name, symbol, "short", price,
+                          price + config.FR_SL_ATR_MULT * atr,
+                          price - config.FR_TP_ATR_MULT * atr,
+                          f"funding {fr * 100:+.3f}% (long ramai) + momentum retak",
+                          time.time())
+        if fr < 0 and last["c"] > last["o"] and price > snap.ema_fast:
+            return Signal(self.name, symbol, "long", price,
+                          price - config.FR_SL_ATR_MULT * atr,
+                          price + config.FR_TP_ATR_MULT * atr,
+                          f"funding {fr * 100:+.3f}% (short ramai) + momentum pulih",
+                          time.time())
+        return None
+
+
+class StatArb(StrategyBase):
+    """Arbitrase statistik: pasangan koin berkorelasi tinggi, dollar-neutral.
+
+    Tiap jam: cari pasangan dengan korelasi return 1h >= SA_CORR_MIN dalam
+    72 jam; hitung z-score log-rasio harga. |z| >= 2 DAN simpangan >= 1,2%:
+    short sisi yang mahal, long sisi yang murah (dua kaki, masuk bersamaan
+    atau tidak sama sekali). Keluar saat |z| <= 0,5, |z| >= 3,5, batas
+    tahan 48 jam, atau pasangan tidak lengkap. Strategi portofolio:
+    evaluate() per simbol selalu None; engine memanggil evaluate_portfolio().
+    """
+    name = "STAT_ARB"
+    family = "Statistical Arbitrage"
+
+    def __init__(self):
+        self.last_rebalance = 0.0
+        self.pairs = {}          # simbol -> pasangan (dua arah); hilang saat restart
+        self.last_pairs_scanned = 0
+
+    def evaluate(self, symbol, snap, c15, c1h):
+        return None
+
+    @staticmethod
+    def _corr(x, y):
+        n = len(x)
+        if n < 3 or n != len(y):
+            return None
+        mx, my = sum(x) / n, sum(y) / n
+        sxx = sum((a - mx) ** 2 for a in x)
+        syy = sum((b - my) ** 2 for b in y)
+        if sxx <= 0 or syy <= 0:
+            return None
+        sxy = sum((a - mx) * (b - my) for a, b in zip(x, y))
+        return sxy / math.sqrt(sxx * syy)
+
+    @staticmethod
+    def spread_z(ca, cb):
+        """(z, simpangan) log-rasio ca/cb terhadap rata-ratanya; None bila datar."""
+        s = [math.log(a / b) for a, b in zip(ca, cb)]
+        m = sum(s) / len(s)
+        sd = math.sqrt(sum((v - m) ** 2 for v in s) / len(s))
+        if sd <= 0:
+            return None
+        return (s[-1] - m) / sd, s[-1] - m
+
+    def evaluate_portfolio(self, snaps, candles_by_symbol, open_positions):
+        """-> (entries: [Signal], exits: [CloseRequest])."""
+        n = config.SA_LOOKBACK_H
+        closes = {}
+        for sym, (_c15, c1h) in candles_by_symbol.items():
+            if len(c1h) < n + 1:
+                continue
+            cl = [c["c"] for c in c1h[-(n + 1):]]
+            if min(cl) > 0:
+                closes[sym] = (c1h[-1]["t"], cl)
+        if not closes:
+            return [], []
+        modal_t = Counter(t for t, _ in closes.values()).most_common(1)[0][0]
+        closes = {s: cl for s, (t, cl) in closes.items() if t == modal_t}
+
+        held = {p.symbol: p for p in open_positions if p.strategy == self.name}
+        now = time.time()
+        exits, seen = [], set()
+        for sym, pos in held.items():
+            if sym in seen:
+                continue
+            partner = self.pairs.get(sym)
+            ppos = held.get(partner) if partner else None
+            if ppos is None:
+                exits.append(CloseRequest(
+                    self.name, sym, "pair tidak lengkap/tidak dikenal"))
+                seen.add(sym)
+                continue
+            seen.update((sym, partner))
+            reason = None
+            if now - min(pos.opened_ts, ppos.opened_ts) > config.SA_MAX_HOLD_SEC:
+                reason = "batas waktu tahan pair"
+            else:
+                a, b = sorted((sym, partner))
+                if a in closes and b in closes:
+                    r = self.spread_z(closes[a], closes[b])
+                    if r is not None:
+                        z = r[0]
+                        if abs(z) <= config.SA_Z_EXIT:
+                            reason = f"spread kembali normal z={z:+.1f}"
+                        elif abs(z) >= config.SA_Z_STOP:
+                            reason = f"spread ekstrem z={z:+.1f}"
+            if reason:
+                exits.append(CloseRequest(self.name, sym, reason))
+                exits.append(CloseRequest(self.name, partner, reason))
+        exit_syms = {c.symbol for c in exits}
+        remaining = config.SA_MAX_PAIRS - len(
+            [s for s in held if s not in exit_syms]) // 2
+        if remaining <= 0:
+            return [], exits
+
+        syms = sorted(s for s in closes if s not in held)
+        # Korelasi dari return 1h SEBELUM jam-jam terakhir: dislokasi yang
+        # sedang terbentuk tidak boleh merusak ukuran korelasinya sendiri.
+        m = n - config.SA_CORR_SKIP_H
+        rets = {s: [math.log(closes[s][i + 1] / closes[s][i]) for i in range(m)]
+                for s in syms}
+        cands = []
+        for i, a in enumerate(syms):
+            for b in syms[i + 1:]:
+                c = self._corr(rets[a], rets[b])
+                if c is None or c < config.SA_CORR_MIN:
+                    continue
+                r = self.spread_z(closes[a], closes[b])
+                if r is None:
+                    continue
+                z, dev = r
+                if abs(z) < config.SA_Z_ENTRY \
+                        or abs(dev) * 100.0 < config.SA_MIN_DEV_PCT:
+                    continue
+                cands.append((abs(z), a, b, z, c))
+        self.last_pairs_scanned = len(syms) * (len(syms) - 1) // 2
+        cands.sort(reverse=True)
+
+        entries, used = [], set()
+        for _az, a, b, z, c in cands:
+            if remaining <= 0:
+                break
+            if a in used or b in used:
+                continue
+            atr_a = analysis.atr(candles_by_symbol[a][1], 14)
+            atr_b = analysis.atr(candles_by_symbol[b][1], 14)
+            if not atr_a or not atr_b:
+                continue
+            rich, cheap = (a, b) if z > 0 else (b, a)
+            gid = f"{a}/{b}"
+            for sym, side in ((rich, "short"), (cheap, "long")):
+                atr = atr_a if sym == a else atr_b
+                snap = snaps.get(sym)
+                price = snap.price if snap is not None and snap.price > 0 \
+                    else closes[sym][-1]
+                d = 1.0 if side == "long" else -1.0
+                entries.append(Signal(
+                    self.name, sym, side, price,
+                    price - d * config.SA_SL_ATR_MULT * atr,
+                    price + d * config.SA_TP_ATR_MULT * atr,
+                    f"pair {gid} z={z:+.1f} korelasi {c:.2f}: "
+                    f"{rich} mahal / {cheap} murah",
+                    time.time(), group=gid))
+            self.pairs[a], self.pairs[b] = b, a
+            used.update((a, b))
+            remaining -= 1
+        return entries, exits
+
+
+class HybridConsensus(StrategyBase):
+    """Konsensus: >= 2 strategi BERBEDA searah pada simbol yang sama dalam 1 jam.
+
+    Tidak punya aturan sendiri; engine mengumpulkan sinyal strategi lain per
+    simbol lalu memanggil evaluate_ensemble(). Ada sinyal berlawanan di
+    jendela itu -> tidak masuk. SL = jarak SL terlebar, TP = median jarak
+    TP, diterapkan ke harga sekarang. Sinyal yang dipakai dikonsumsi engine.
+    """
+    name = "HYBRID"
+    family = "Hybrid"
+
+    def evaluate(self, symbol, snap, c15, c1h):
+        return None
+
+    def evaluate_ensemble(self, symbol, snap, recent, now=None):
+        now = now if now is not None else time.time()
+        recent = [s for s in recent if now - s.ts <= config.HYB_WINDOW_SEC
+                  and s.strategy != self.name]
+        if not recent:
+            return None
+        latest = {}
+        for s in sorted(recent, key=lambda x: x.ts):
+            latest[s.strategy] = s
+        sigs = list(latest.values())
+        sides = {s.side for s in sigs}
+        if len(sides) != 1 or len(sigs) < config.HYB_MIN_AGREE:
+            return None
+        side = sigs[0].side
+        if (side == "long" and snap.htf_trend == "down") or \
+                (side == "short" and snap.htf_trend == "up"):
+            return None
+        sl_dist = max(abs(s.entry_ref - s.sl_price) for s in sigs)
+        tps = sorted(abs(s.tp_price - s.entry_ref) for s in sigs)
+        tp_dist = tps[len(tps) // 2]
+        if sl_dist <= 0 or tp_dist < config.HYB_MIN_RR * sl_dist:
+            return None
+        price = snap.price
+        d = 1.0 if side == "long" else -1.0
+        names = "+".join(sorted(latest))
+        return Signal(self.name, symbol, side, price,
+                      price - d * sl_dist, price + d * tp_dist,
+                      f"konsensus {len(sigs)} strategi ({names}) {side}",
+                      now)
+
+
 def default_strategies():
     return [TrendFollowing(), MeanReversion(), DonchianBreakout(),
-            LiquiditySweep(), MomentumROC(), VolatilitySqueeze()]
+            LiquiditySweep(), MomentumROC(), VolatilitySqueeze(),
+            OrderFlow(), FundingFade(), StatArb(), HybridConsensus()]

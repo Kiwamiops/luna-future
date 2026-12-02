@@ -25,7 +25,7 @@ from .wsclient import WSClient
 class SymbolBook:
     __slots__ = ("symbol", "candles", "bids", "asks", "last_price",
                  "mark_price", "funding_rate", "open_interest",
-                 "agg_trades", "agg_quote", "bootstrapped", "updated")
+                 "agg_trades", "agg_quote", "flow", "bootstrapped", "updated")
 
     def __init__(self, symbol):
         self.symbol = symbol
@@ -39,6 +39,7 @@ class SymbolBook:
         self.open_interest = 0.0
         self.agg_trades = 0
         self.agg_quote = 0.0
+        self.flow = {}      # menit-epoch -> [taker_buy_quote, taker_sell_quote]
         self.bootstrapped = False
         self.updated = 0.0
 
@@ -50,6 +51,44 @@ class SymbolBook:
 
     def price(self):
         return self.mark_price or self.last_price
+
+    def add_trade(self, price, qty, ts_ms, buyer_is_maker):
+        """Catat aggTrade ke bucket per menit. buyer_is_maker=True berarti
+        penjual yang agresif (taker sell)."""
+        minute = int(ts_ms // 60000)
+        b = self.flow.get(minute)
+        if b is None:
+            b = self.flow[minute] = [0.0, 0.0]
+            for k in [k for k in self.flow if k < minute - 40]:
+                del self.flow[k]
+        b[1 if buyer_is_maker else 0] += price * qty
+
+    def flow_delta(self, window_min=15, now=None):
+        """(delta_ratio, menit_tercakup, total_quote) taker buy vs sell.
+
+        delta_ratio = (buy - sell) / (buy + sell); None bila belum ada data.
+        """
+        now = now if now is not None else time.time()
+        cur = int(now // 60)
+        buy = sell = 0.0
+        minutes = 0
+        for m, (b, s_) in self.flow.items():
+            if cur - window_min < m <= cur:
+                buy += b
+                sell += s_
+                minutes += 1
+        total = buy + sell
+        if total <= 0:
+            return None, 0, 0.0
+        return (buy - sell) / total, minutes, total
+
+    def depth_imbalance(self, levels=10):
+        """(bid - ask) / (bid + ask) notional di N level teratas; None bila kosong."""
+        bid = sum(p * q for p, q in self.bids[:levels])
+        ask = sum(p * q for p, q in self.asks[:levels])
+        if bid + ask <= 0:
+            return None
+        return (bid - ask) / (bid + ask)
 
 
 class MarketDataEngine:
@@ -269,6 +308,9 @@ class MarketDataEngine:
                 book.last_price = float(data["p"])
                 book.agg_trades += 1
                 book.agg_quote += float(data["p"]) * float(data["q"])
+                book.add_trade(float(data["p"]), float(data["q"]),
+                               float(data.get("T") or time.time() * 1000),
+                               bool(data.get("m")))
             elif "@markPrice" in stream:
                 book.mark_price = float(data["p"])
                 book.funding_rate = float(data["r"])
